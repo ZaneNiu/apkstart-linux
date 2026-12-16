@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { hookOptions } = require('./pointer');
+const platform = require('./platform');
 const store = require('./store');
 const { physicalRect } = require('./geometry');
 const { t } = require('./i18n');
@@ -373,7 +374,8 @@ class AppWindow {
     // 又把原来「setTitle 后等 600ms + show + setIcon 后再等 300ms」两次等待合并成
     // 一次 —— 打开应用到出画面省约 300ms（默认就是原生窗口模式，每次都走这里）。
     // 图标只影响任务栏/Alt+Tab，设给已存在的 Qt 窗口，不依赖它 show 过。
-    const icoForNative = this.iconFilePath
+    // Win32 LoadImage 优先 ICO；Linux 代理暂降级 setIcon，直接给 PNG 路径
+    const icoForNative = platform.name === 'win32' && this.iconFilePath
       ? this.iconFilePath.replace(/\.png$/i, '.ico')
       : '';
     if (icoForNative && fs.existsSync(icoForNative)) {

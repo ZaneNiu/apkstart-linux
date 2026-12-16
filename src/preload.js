@@ -150,6 +150,7 @@ contextBridge.exposeInMainWorld('apkstart', {
   winClose: () => invoke('window:close'),
   winHide: () => invoke('window:hide'),
   bringAppToFront: () => invoke('app:foreground'),
+  windowCaps: () => invoke('platform:windowCaps'),
 
   // 应用窗口（只有 旋转 / 最小化 / 最大化 / 关闭）用到的接口
   shell: {

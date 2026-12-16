@@ -44,6 +44,12 @@ module.exports = {
   proc,
   probe,
 
+  window: {
+    // 路线 A：Linux 不嵌入（SetParent 不可平移），强制 detached；代理走 X11 wmctrl/xdotool
+    embedCapable: false,
+    createAgent() { return new (require('../agent-linux').LinuxAgent)(); },
+  },
+
   elevation: {
     /**
      * Linux 没有「提权开系统功能」流程：能不能虚拟化取决于 /dev/kvm。

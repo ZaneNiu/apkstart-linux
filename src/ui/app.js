@@ -1113,7 +1113,16 @@ function fillSettings(s) {
   if ($('setTabletMode')) $('setTabletMode').value = d.tabletMode === false ? 'off' : 'on';
   $('setPortrait').value = d.portrait || '900x1600';
   // 0.6.0 起默认原生窗口：只有显式 true 才是嵌入模式（旧配置里 undefined 视为原生）
-  if ($('setWindowEmbed')) $('setWindowEmbed').value = d.windowEmbed === true ? 'embed' : 'detached';
+  if ($('setWindowEmbed')) {
+    $('setWindowEmbed').value = d.windowEmbed === true ? 'embed' : 'detached';
+    // Linux 无嵌入能力（Phase 2）：锁定为原生窗口模式并禁用选择器
+    window.apkstart.windowCaps().then((caps) => {
+      if (caps && caps.embedCapable === false && $('setWindowEmbed')) {
+        $('setWindowEmbed').value = 'detached';
+        $('setWindowEmbed').disabled = true;
+      }
+    }).catch(() => {});
+  }
   $('portraitField').hidden = $('setDisplayMode').value === 'fullscreen';
 }
 

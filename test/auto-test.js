@@ -1016,9 +1016,13 @@ const { AdbClient, friendlyInstallError, friendlyLaunchError } = require('../src
     assert(/windowEmbed === false/.test(mainJs), 'main 必须能识别独立窗口模式');
     assert(/openDetached/.test(appwinJs), 'appwin 需要 openDetached');
     // 以前是 `detached: displaySettings().windowEmbed === false` 的行内写法，
-    // 现在提到局部变量（因为还要据此决定 showWhileWaiting），两者都认。
+    // 后来提到局部变量（因为还要据此决定 showWhileWaiting）；Phase 2 起收敛到
+    // detachedNow()（Linux 无嵌入能力时强制 detached），助手内部仍按 windowEmbed
+    // 判定 —— 三种写法都认，但第三种必须同时验证助手 body 没丢掉设置判定。
     assert(/detached:\s*displaySettings\(\)\.windowEmbed === false/.test(mainJs)
-      || /const detached = displaySettings\(\)\.windowEmbed === false/.test(mainJs),
+      || /const detached = displaySettings\(\)\.windowEmbed === false/.test(mainJs)
+      || (/const detached = detachedNow\(\)/.test(mainJs)
+        && /function detachedNow\(\)[\s\S]{0,220}windowEmbed === false/.test(mainJs)),
       '开窗口时要带上 detached');
 
     // 独立模式绝不能 SetParent——那正是嵌入问题的根源

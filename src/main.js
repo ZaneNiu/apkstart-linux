@@ -44,7 +44,6 @@ const assoc = require('./core/assoc');
 const gpupref = require('./core/gpupref');
 const windowctl = require('./core/windowctl');
 const display = require('./core/display');
-const { WinAgent } = require('./core/agent');
 const pointer = require('./core/pointer');
 const { KeymapEngine } = require('./core/keymap-engine');
 const { PRESETS: KEYMAP_PRESETS } = require('./core/keymap');
@@ -358,6 +357,15 @@ function applyAutoStart() {
 function displaySettings() { return store.getSettings().display || {}; }
 
 /**
+ * 当前是否走 detached（独立窗口）模式。
+ * Linux 无嵌入能力（SetParent/窗口代理不可平移，迁移计划 Phase 2）：
+ * 无论设置如何都强制 detached；Windows 按 display.windowEmbed（显式 true 才嵌入）。
+ */
+function detachedNow() {
+  return !require('./core/platform').window.embedCapable || displaySettings().windowEmbed === false;
+}
+
+/**
  * Windows 任务栏 / 通知的身份。
  *
  * 为什么要按应用切换：每个安卓应用的桌面快捷方式都写了自己的 AUMID
@@ -615,7 +623,7 @@ async function healMissingEmulatorWindow(pkg) {
  */
 async function attachAppWindow() {
   if (!appWin) return false;
-  const embedMode = displaySettings().windowEmbed === true;
+  const embedMode = !detachedNow();
   if (!embedMode) {
     /**
      * 原生窗口接管要重试。
@@ -641,6 +649,12 @@ async function attachAppWindow() {
       // 逐轮拉长等待：窗口代理的 show/layout 也可能正好撞上窗口重建
       // eslint-disable-next-line no-await-in-loop
       await new Promise((r) => setTimeout(r, 400 + i * 600));
+    }
+    // Linux 没有嵌入兜底（SetParent 不可平移）：重试失败就保留模拟器原生窗口 ——
+    // 窗口本身在桌面上可见，只是没有标题/摆位管理，不再尝试 embed。
+    if (!require('./core/platform').window.embedCapable) {
+      appLog('attach detached: 重试全部失败（Linux 无嵌入兜底，保留模拟器原生窗口）');
+      return false;
     }
     // 四轮都没露出来（远程桌面 / 显卡驱动异常 / 模拟器被 --no-window 起过）：
     // 与其留一屏黑或者一张永远转圈的等待页，不如先用嵌入把画面接上，
@@ -695,7 +709,7 @@ async function openAppWindow(pkg, tip) {
   const rec = store.getApp(pkg);
   const land = wantLandscapeFor(pkg);
   const p0 = portraitSize();
-  const detached = displaySettings().windowEmbed === false;
+  const detached = detachedNow();
   // 面板方向和应用方向不一致 → beforeStart 会重启一次运行时（约 40 秒）。
   const willRestart = land !== !!displaySettings().landscape;
   // 独立窗口模式下壳窗口平时不显示，但**等待期间**必须给用户一个可见的交代：
@@ -743,7 +757,7 @@ async function toggleDisplayMode() {
   if (appWin && appWin.isOpen) {
     // 独立窗口模式下画面在模拟器原生窗口里，maximize 壳窗口毫无视觉效果，
     // 走 appWin.toggleMaximize 才会把模拟器窗口铺满/还原。
-    if (displaySettings().windowEmbed === false) {
+    if (detachedNow()) {
       appWin.toggleMaximize().catch(() => {});
     } else if (full) appWin.win.maximize();
     else appWin.win.unmaximize();
@@ -1478,7 +1492,7 @@ async function launchOne(pkg) {
      * 轮询：每 1.5 秒试一次，成功即停（最多 30 秒）。换面板方向重启运行时时，
      * 旧窗口随运行时消失、新窗口起来后同样会被这里接住。
      */
-    if (displaySettings().windowEmbed === false && appWin && appWin.isOpen) {
+    if (detachedNow() && appWin && appWin.isOpen) {
       let tries = 0;
       let rounds = 0;
       const preAttach = async () => {
@@ -1601,7 +1615,7 @@ async function launchOne(pkg) {
     // 日志措辞要分清两种模式：独立窗口模式下 embedded=true 的意思是
     // 「画面已经接到用户眼前（在模拟器原生窗口里）」，而不是「嵌进我们的窗口」。
     // 否则看日志的人会以为设置没生效。
-    const attachMode = displaySettings().windowEmbed === false ? 'detached' : 'embed';
+    const attachMode = detachedNow() ? 'detached' : 'embed';
     if (!embedded) appLog(`attach failed (${attachMode}): ${appWin.lastEmbedError || 'unknown'}`);
     if (!embedded && attachMode === 'embed') embedded = await healMissingEmulatorWindow(pkg);
     mark(`${attachMode}=${embedded}`);
@@ -1609,7 +1623,7 @@ async function launchOne(pkg) {
     // 用户看到的是「黑屏 / 画面没填满」，鼠标也点不到应用（全被上层窗口吃掉）。
     // 短暂 topmost 再立刻撤销，只借用一次置顶把 Z 序抬到最前，不会长期霸占顶层。
     // 独立窗口模式跳过：那时画面在模拟器自己的窗口里，把空壳窗口显示出来只会挡住它。
-    const detachedMode = displaySettings().windowEmbed === false;
+    const detachedMode = detachedNow();
     if (appWin.isOpen && !detachedMode) {
       try {
         appWin.win.show();
@@ -1699,7 +1713,7 @@ function onContainerActive(on) {
 async function stopApp(pkg, opts = {}) {
   const target = pkg || currentAppPkg;
   if (!target) return { ok: false, error: t('v058.m0024') };
-  const detached = displaySettings().windowEmbed === false;
+  const detached = detachedNow();
   try {
     await runtime.endApp(target, { onIdle: (idle) => onContainerActive(idle) }).catch(() => {});
     appLog(`stop ${target}`);
@@ -3149,9 +3163,20 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:foreground', () => {
-    if (appWin && appWin.isOpen) { appWin.win.show(); appWin.win.focus(); return true; }
+    if (appWin && appWin.isOpen) {
+      // detached 模式壳窗口是隐藏的：要抬到前面的是模拟器原生窗口，
+      // 显示空壳只会挡住画面（与 appwin.open() 的复用路径一致）。
+      if (appWin.detachedMode) { appWin.agent.show().catch(() => {}); return true; }
+      appWin.win.show(); appWin.win.focus();
+      return true;
+    }
     return false;
   });
+
+  // 平台窗口能力：设置页据此在 Linux 锁定「嵌入窗口」选项（Phase 2）
+  ipcMain.handle('platform:windowCaps', () => ({
+    embedCapable: require('./core/platform').window.embedCapable,
+  }));
 
   // ---- 按键映射 ----
   ipcMain.handle('shell:keyEvent', async (_e, key) => {
@@ -3413,7 +3438,7 @@ if (!gotLock) {
     });
 
     // 窗口代理：只负责内嵌模拟器窗口。全局鼠标钩子只在应用窗口前台时按配置安装。
-    winAgent = new WinAgent();
+    winAgent = require('./core/platform').window.createAgent();
     appWin = new AppWindow({
       agent: winAgent,
       // 旋转要改 Android 的逻辑分辨率，交给 adb 客户端做
@@ -3464,7 +3489,7 @@ if (!gotLock) {
         if (pointer.pointerOptions(store.getSettings()).wheel === 'smooth') wheelRouter.push(m);
       });
       agent.on('exit', () => {
-        const next = new WinAgent();
+        const next = require('./core/platform').window.createAgent();
         winAgent = next;
         appWin.agent = next;
         attachAgentEvents(next);

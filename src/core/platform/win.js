@@ -19,6 +19,11 @@ module.exports = {
   exeExt: '.exe',
   proc,
 
+  window: {
+    embedCapable: true,
+    createAgent() { return new (require('../agent').WinAgent)(); },
+  },
+
   probe: {
     hostInfo: doctor.hostInfo,
     freeDiskMB: doctor.freeDiskMB,
