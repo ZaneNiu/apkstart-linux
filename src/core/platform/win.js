@@ -86,6 +86,15 @@ module.exports = {
   assoc: {
     register: assoc.registerAssociation,
     unregister: assoc.unregisterAssociation,
+    status() {
+      const { execFileSync } = require('child_process');
+      try {
+        const out = execFileSync('reg', ['query', 'HKCU\\Software\\Classes\\.apk', '/ve'], { windowsHide: true, encoding: 'utf8' });
+        return { registered: out.includes(assoc.PROGID) };
+      } catch (_) {
+        return { registered: false };
+      }
+    },
     PROGID: assoc.PROGID,
   },
 };

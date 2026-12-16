@@ -333,8 +333,13 @@ function applyGpuPreference() {
 
 /** 开机自启：默认开启，不需要用户去设置里勾 */
 function applyAutoStart() {
-  if (!app.isPackaged) return; // 开发时不写注册表
+  if (!app.isPackaged) return; // 开发时不写自启
   const on = !!store.getSettings().autoStart;
+  if (process.platform !== 'win32') {
+    // Linux：XDG autostart .desktop（platform 层实现，可单测）
+    require('./core/platform').autostart.apply({ enabled: on, execPath: process.execPath, args: ['--autostart'] });
+    return;
+  }
   try {
     // 必须显式给 name，否则注册表里的启动项会叫 "electron.app.Electron"
     app.setLoginItemSettings({
@@ -2913,19 +2918,22 @@ function registerIpc() {
   });
 
   ipcMain.handle('assoc:status', () => {
-    // 冒烟/无 shell 环境：不探测注册表（reg.exe 可能被策略拦截）
+    // 冒烟/无 shell 环境：不探测系统关联（reg.exe / xdg-mime 可能被拦截）
     if (NO_SHELL_PROBE) return { registered: false, skipped: true };
-    const { execFileSync } = require('child_process');
-    try {
-      const out = execFileSync('reg', ['query', 'HKCU\\Software\\Classes\\.apk', '/ve'], { windowsHide: true, encoding: 'utf8' });
-      return { registered: out.includes(assoc.PROGID) };
-    } catch (_) {
-      return { registered: false };
-    }
+    return require('./core/platform').assoc.status();
   });
 
   ipcMain.handle('assoc:register', () => {
     const l = launcherInfo();
+    if (process.platform !== 'win32') {
+      // Linux：xdg-mime + .desktop，图标用 PNG（ICO 在 Linux 无效）
+      const pngPath = path.join(store.ICON_DIR, 'apkstart.png');
+      try {
+        fs.mkdirSync(store.ICON_DIR, { recursive: true });
+        if (!fs.existsSync(pngPath)) fs.writeFileSync(pngPath, ICON_PNG);
+      } catch (_) { /* 图标写失败不阻断关联 */ }
+      return require('./core/platform').assoc.register(l.target, pngPath, l.args);
+    }
     const icoPath = path.join(store.ICON_DIR, 'apkstart.ico');
     if (!fs.existsSync(icoPath)) {
       // 优先用随包分发的多尺寸品牌 ICO，缺失时从 Logo PNG 现算
@@ -2939,7 +2947,7 @@ function registerIpc() {
     return assoc.registerAssociation(l.target, icoPath, l.args);
   });
 
-  ipcMain.handle('assoc:unregister', () => assoc.unregisterAssociation());
+  ipcMain.handle('assoc:unregister', () => require('./core/platform').assoc.unregister());
 
   // 独显/核显偏好：返回当前模式与是否 Windows 支持（供设置页显示）
   ipcMain.handle('gpu:status', () => {
@@ -2991,7 +2999,7 @@ function registerIpc() {
    */
   ipcMain.handle('app:removeSelf', async () => {
     try {
-      try { await assoc.unregisterAssociation(); } catch (_) { /* 取消关联失败不影响卸载 */ }
+      try { await require('./core/platform').assoc.unregister(); } catch (_) { /* 取消关联失败不影响卸载 */ }
       const exeDir = path.dirname(process.execPath);
       // 和 updater.flavor 用同一套识别规则：electron-builder 生成的是
       // "Uninstall ApkStart.exe"，旧代码只找 "uninstaller.exe"，

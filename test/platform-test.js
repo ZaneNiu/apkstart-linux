@@ -164,10 +164,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert.ok(['appindicator', 'none'].includes(s.backend));
     });
 
-    await test('assoc 在 Phase 1 前返回 skipped 而不抛错', async () => {
-      const r = await platform.assoc.register();
-      assert.equal(r.skipped, true);
-      assert.equal(r.reason, 'phase-1');
+    await test('assoc 注册/还原 .apk 关联（隔离 XDG 临时目录，不碰真实桌面）', async () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apkstart-assoc-'));
+      // 注入临时 XDG 目录并清空 DE 标识，让 xdg-mime 走通用模式、只读写临时目录
+      const opts = { env: {
+        XDG_CONFIG_HOME: path.join(tmp, 'config'),
+        XDG_DATA_HOME: path.join(tmp, 'data'),
+        XDG_CURRENT_DESKTOP: '',
+      } };
+      try {
+        const r = await platform.assoc.register('/opt/ApkStart/apkstart', '', '', opts);
+        assert.equal(r.ok, true, r.error || 'register 失败');
+        const desktop = path.join(tmp, 'data', 'applications', 'apkstart-apk.desktop');
+        assert.ok(fs.existsSync(desktop), '.desktop 处理器应落盘');
+        const body = fs.readFileSync(desktop, 'utf8');
+        assert.ok(body.includes('MimeType=application/vnd.android.package-archive;'));
+        assert.ok(body.includes('%f'), 'Exec 要带 %f 文件字段码');
+        const st = await platform.assoc.status(opts);
+        assert.equal(st.registered, true, '注册后 status 应为 true');
+        const u = await platform.assoc.unregister(opts);
+        assert.equal(u.ok, true);
+        assert.equal(fs.existsSync(desktop), false, '取消关联后 .desktop 应删除');
+        const st2 = await platform.assoc.status(opts);
+        assert.equal(st2.registered, false, '取消后 status 应为 false');
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
     });
   }
 
