@@ -7,37 +7,59 @@
 [![CI](https://github.com/RoutineMiku/apkstart/actions/workflows/ci.yml/badge.svg)](https://github.com/RoutineMiku/apkstart/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/RoutineMiku/apkstart?include_prereleases&sort=semver)](https://github.com/RoutineMiku/apkstart/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64%20%7C%20Linux%20x86__64-0078D6.svg)](#)
 
-**Windows 上的安卓应用运行器 —— 让安卓应用像 Windows 原生软件一样被安装和使用。**
+**安卓应用运行器 —— 让安卓应用像原生软件一样被安装和使用（Windows 10/11 x64 · Linux x86_64）。**
 
 > **English UI / 英文界面**：Settings → **Interface Language** → **English**. The UI switches immediately; the built-in manual is still Chinese-only for now.
 
 注：本项目为早期版本，作者自娱自乐产物，所有修改都是作者下班和休息日在处理，开源免费，不插广告，暂时也不是很好用，没有找过营销号推广，无妄之灾。
 
-- 🖱️ **双击 .apk 即安装**：注册 .apk 文件关联后，在资源管理器里双击 APK，自动解析 → 安装 → 生成桌面图标，全程无需打开任何模拟器界面。
-- 🧩 **每个应用一个桌面图标**：图标从 APK 内部离线提取并转为多尺寸 ICO，双击桌面图标 = 直接启动该应用，与打开一个原生 Windows 软件的体验一致。
-- 🪟 **应用就是一个窗口**：运行时以**带窗口**模式启动（无头模式下 Android 不出 VSYNC，应用进程活着但屏幕上是空的），ApkStart 把这块窗口改标题、换真实应用图标、按竖屏比例摆好位置，就是一个独立应用窗口；**全屏**铺满屏幕高度并居中，**窗口模式**可自由拖动缩放且按应用记忆尺寸。
-- 🔍 **能被 Windows 搜到**：安装后同时创建桌面 + 开始菜单（`程序\ApkStart\`）快捷方式，按应用名在开始菜单搜索即可直达，任务栏按应用分组。
-- 📁 **数据互通**：`%USERPROFILE%\ApkStartShared` ↔ 安卓内 `/sdcard/ApkStartShared` 持续双向同步，安卓应用存下的文件直接出现在本机。
+- 🖱️ **双击 .apk 即安装**：注册 .apk 文件关联后，在文件管理器里双击 APK，自动解析 → 安装 → 生成桌面图标，全程无需打开任何模拟器界面。
+- 🧩 **每个应用一个桌面图标**：图标从 APK 内部离线提取并转为多尺寸图标（Windows ICO / Linux PNG），双击桌面图标 = 直接启动该应用，与打开一个原生软件的体验一致。
+- 🪟 **应用就是一个窗口**：运行时以**带窗口**模式启动（无头模式下 Android 不出 VSYNC，应用进程活着但屏幕上是空的），ApkStart 把这块窗口改标题、换真实应用图标、按竖屏比例摆好位置，就是一个独立应用窗口；**全屏**铺满屏幕高度并居中，**窗口模式**可自由拖动缩放且按应用记忆尺寸。（Linux 移植版当前为独立窗口模式，见下方移植说明。）
+- 🔍 **能被系统搜到**：Windows 创建桌面 + 开始菜单（`程序\ApkStart\`）快捷方式，开始菜单搜索直达、任务栏按应用分组；Linux 创建桌面 + 应用菜单的 `.desktop` 条目，桌面环境搜索同样直达。
+- 📁 **数据互通**：`~/ApkStartShared`（Windows 为 `%USERPROFILE%\ApkStartShared`）↔ 安卓内 `/sdcard/ApkStartShared` 持续双向同步，安卓应用存下的文件直接出现在本机。
 - 🪶 **极致轻量**：壳层本身零第三方依赖（连 ZIP / PNG / ICO / AXML 解析都是手写的），运行时按需拉起，空闲自动回收；也可以完全复用你机器上已有的安卓运行时，额外占用为零。
 
 ![主界面](docs/images/app.png)
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│  桌面图标（真实应用图标 .lnk）                              │
+│  桌面图标（真实应用图标 .lnk / .desktop）                  │
 │      │  双击                                               │
 │      ▼                                                     │
-│  ApkStart.exe --launch <包名>                              │
+│  ApkStart --launch <包名>（Windows 为 ApkStart.exe）       │
 │      │  运行时未启动？→ 自动拉起（Android Emulator + API34）│
 │      ▼                                                     │
 │  按系统解析出的 LAUNCHER 入口启动（不是 APK 里的主 Activity）│
-│      │  存活观察 18 秒，闪退自动重试 / 重置数据 / 补权限     │
+│      │  存活观察 18 秒，闪退自动重试 / 重置数据 / 补权限   │
 │      ▼                                                     │
-│  模拟器窗口 = 应用窗口（改标题、换图标、竖屏比例、全屏居中） │
+│  应用窗口（Win 嵌入代理 / Linux 独立窗口，竖屏比例）       │
 └────────────────────────────────────────────────────────────┘
 ```
+
+## Linux 移植版说明（linux-port 分支）
+
+本分支在 Windows 版基础上完成了 Linux x86_64 移植，**部署 → KVM 开机 → 安装 → 启动全链已实测走通**
+（Deepin 25 / X11，i5-1145G7 / 16GB：首开机约 36 秒、快照恢复约 19 秒，仅供参考）。
+
+**Linux 上可用**：
+
+- 双击 .apk 即安装：`xdg-mime` 文件关联（免管理员，取消时还原原默认程序）；
+- 每个应用一个桌面图标：`.desktop` 快捷方式 + 从 APK 提取的 PNG 图标，桌面与应用菜单都能搜到；
+- 开机自启（`~/.config/autostart`）、托盘常驻（AppIndicator，缺少库时自动降级不报错）；
+- **KVM 硬件加速**（内核自带，无需装驱动，只要 `/dev/kvm` 权限）；本机体检改查 KVM / VT / 显卡 / 内存；
+- 运行时按需下载 Linux 官方包（platform-tools / emulator-linux_x64 / API34 x86_64 镜像），数据目录独立于程序。
+
+**Windows 专属、尚未移植**：窗口嵌入（`SetParent`）与窗口代理、命令窗口压制、在线自动更新（PowerShell 替换）、
+微软商店版。因此 Linux 当前为**独立窗口模式**：模拟器窗口会单独出现，应用窗口的嵌入/隐藏待后续适配。
+
+**平台要求**：x86_64 + glibc 发行版；CPU 虚拟化（VT-x/AMD-V）与 `/dev/kvm` 读写权限；AppImage 需要 FUSE2
+（没有就用 `--appimage-extract-and-run`）。emulator 官方没有 linux-arm64 宿主包，**ARM 主机暂不支持**（长线方向是 Waydroid 后端）。
+
+**数据目录**：Linux 沿用 `~/AppData/Roaming/apkstart/` 布局（runtime / avd / icons / 设置），
+共享目录为 `~/ApkStartShared`。程序怎么挪、怎么更新都不丢已装应用与快照。
 
 ## 下载即用（不想编译）
 
@@ -58,6 +80,9 @@
 > 所有形态的 `ApkStart.exe` 都写入了**品牌图标 + 版本资源**（FileDescription = `ApkStart 安卓应用运行器`，
 > CompanyName = `RoutineMiku`，版本与 `package.json` 同步），不再是 Electron 的默认图标和 `33.x` 版本号。
 > 自己从源码打包时：`npm run pack`（轻量）/ `npm run pack:full`（完整）/ `npm run build:msix`（商店包）。
+>
+> **Linux**：Release 资产目前只有 Windows 包；Linux 版为轻量 AppImage（约 97 MB，首次启动联网下载运行时），
+> 从源码 `npm run pack:linux` 构建，见下方「从源码构建 → Linux」。
 
 ### 画面铺满是怎么做到的
 
@@ -80,7 +105,7 @@
 红果短剧的双列剧集页、设置页分栏都只在这个密度下出现（镜像默认 320dpi 只有 360dp，是手机排版）。
 这就是设置里的「平板排版」开关，默认打开；关掉会回到手机排版。
 
-### 在线更新（自动选较快的源）
+### 在线更新（自动选较快的源，Windows）
 
 设置 → **软件更新** → 「检查更新」，或托盘右键 → 「检查更新」。发现新版本后点「立即更新」即可。
 
@@ -105,13 +130,15 @@
 （只有在 Gitee 限流返回 403/429 时，才需要在设置里填一个只读 token 提高额度。）
 
 
+> Linux 移植版暂无自动更新：用新版 AppImage 替换旧文件即可。数据目录独立于程序，更新不丢已装应用与快照。
+
 **开箱即有的默认行为**（不用去设置里找）：
 
 - 开机自动启动，常驻托盘；双击桌面图标直接进应用。
-- 安装 APK 后自动创建**桌面 + 开始菜单**两份快捷方式，Windows 搜索能直接搜到应用名；老版本漏建的会在启动时自动补齐。
+- 安装 APK 后自动创建**桌面 + 开始菜单/应用菜单**两份快捷方式，系统搜索能直接搜到应用名；老版本漏建的会在启动时自动补齐。
 - 应用窗口是原生渲染（非投屏）：**全屏**铺满屏幕高度并居中、保持手机比例不变形；**窗口模式**保持竖屏，可自由拖动缩放，每个应用的尺寸单独记忆。随时按 `F11` 或右键托盘切换。
 - 安装后自动授予应用申请的运行时权限，不会卡在系统授权框；应用闪退会自动重试、必要时重置应用数据后再拉起。
-- **网络直接用主机的网络**：安卓侧走 QEMU 用户态 NAT，出口复用主机的物理网卡，**不会在 Windows 上创建任何虚拟网卡 / 虚拟交换机**（不需要装驱动、也不多一个网络适配器）。不需要联网下载、不需要改任何网络设置。
+- **网络直接用主机的网络**：安卓侧走 QEMU 用户态 NAT，出口复用主机的物理网卡，**不会在主机上创建任何虚拟网卡 / 虚拟交换机**（不需要装驱动、也不多一个网络适配器）。不需要联网下载、不需要改任何网络设置。
 
 ## 设置页：分好类，还能搜
 
@@ -150,6 +177,8 @@
 
 ## 从源码构建
 
+**Windows（PowerShell）**：
+
 ```powershell
 # 1. 安装依赖（含 Electron 运行时）
 npm install
@@ -167,7 +196,28 @@ npm run pack
 node build/zip.js dist/ApkStart-win64-portable ApkStart-win64-portable.zip
 ```
 
-### 单文件 EXE（内置完整运行时，装完不再联网）
+### Linux（AppImage）
+
+```bash
+# 1. 安装依赖（国内建议加 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/）
+npm install
+
+# 2. 启动并完成运行时部署（首次联网下载 Linux 版 adb / Android Emulator / 系统镜像）
+npm start
+
+# 3. 注册 .apk 双击安装：设置 → 集成与文件 → 系统集成（xdg-mime，免管理员、可还原）
+#    注意：npm run assoc:on/off 是 Windows 注册表开关，Linux 上请用设置页
+
+# 4. 打包 AppImage（轻量版，首次启动联网下载运行时）
+npm run pack:linux
+# 产出 dist/release/ApkStart-<版本>.AppImage（约 97 MB）
+```
+
+- 双击 AppImage 即可运行；缺 FUSE2 时 `./ApkStart-*.AppImage --appimage-extract-and-run`。
+- 加速前提：`/dev/kvm` 可读写。没权限就把用户加进 kvm 组后重新登录：`sudo usermod -aG kvm $USER`。
+- Linux 完整版（内置运行时）尚未提供，当前只有轻量版 AppImage。
+
+### 单文件 EXE（内置完整运行时，装完不再联网，Windows）
 
 如果希望「一个 EXE 发出去，对方双击就能跑，不用等下载」，用这条：
 
@@ -190,17 +240,19 @@ npm run build:exe
 之后每次直接复用。AVD 与已装应用固定存放在 `%APPDATA%\apkstart\avd`，
 即使便携版每次解压到临时目录也不会丢。
 
+> Linux 完整版（内置运行时）尚未提供：当前 AppImage 为轻量版，首次启动联网下载运行时；数据同样放在独立数据目录，更新/挪动程序不丢应用与快照。
+
 ## 运行时说明：完全独立，不依赖任何第三方模拟器
 
-ApkStart 是一个**自持**的项目，运行时组件全部由自己下载、校验和管理（位于 `%APPDATA%\apkstart\runtime`）。
-轻量版默认从**本项目的 GitHub Release** 下载整包（`ApkStart-runtime-*.zip`），拿不到才退回下表里的官方源：
+ApkStart 是一个**自持**的项目，运行时组件全部由自己下载、校验和管理（Windows 位于 `%APPDATA%\apkstart\runtime`，Linux 位于 `~/AppData/Roaming/apkstart/runtime`）。
+轻量版默认从**本项目的 GitHub Release** 下载整包（`ApkStart-runtime-*.zip`，Windows），拿不到才退回下表里的官方源；Linux 直接走官方分组件源（下表来源均有对应 Linux 包）：
 
 | 组件 | 来源 | 大小 | 用途 |
 |---|---|---|---|
 | adb（platform-tools） | dl.google.com 官方源 | ~8 MB | 安装/启动安卓应用 |
 | Android Emulator | dl.google.com 官方源（8 线程并行下载） | ~440 MB | 运行时引擎（自带设备模型与 GPU 转译） |
 | Android 14 通用系统镜像（Google Play x86_64） | dl.google.com 官方源 | 源镜像 ~3.1 GB（xz 后 ~1.1 GB） | 唯一的基础层：x86 应用、仅含 ARM 库的应用、GMS 都能跑，镜像即系统，无需安装 |
-| AEHD 驱动（可选） | dl.google.com 官方源 | ~0.2 MB | 硬件加速（或用 Windows「虚拟机平台」WHPX） |
+| AEHD 驱动（可选） | dl.google.com 官方源 | ~0.2 MB | 硬件加速（或用 Windows「虚拟机平台」WHPX）；仅 Windows，Linux 用 KVM |
 
 首次使用时，「运行时」页会引导完成以上部署（**一键部署**）：
 1. adb 与运行时引擎、系统镜像自动下载（官方源实测 10+ MB/s）；
@@ -212,14 +264,14 @@ ApkStart 是一个**自持**的项目，运行时组件全部由自己下载、�
 
 - 没有硬件加速时自动回退软件模拟；启动失败按「渲染后端 → 加速方式 → 内存/冷启动」最多 4 组参数自动重试。
 - `-gpu` 按引擎版本自动选择（37.x 用 `software`，老版本用 `swiftshader_indirect`），不再使用已弃用的模式。
-- 内存/核心数按物理内存自动推导（2–4 GB / 2–4 核），数据分区从 16 GB 降到 4 GB；端口动态挑空闲的，中文路径自动转短路径，AVD 锁文件自动清理。
+- 内存/核心数按物理内存自动推导（2–4 GB / 2–4 核），数据分区从 16 GB 降到 4 GB；端口动态挑空闲的，中文路径自动转短路径（Windows），AVD 锁文件自动清理。
 - 失败原因会翻译成中文并附上修复建议；设置里可「导出诊断报告」。
 - 大文件下载默认 **8 线程分块 + 断点续传**，不支持 Range 的源自动回退单流。
 - **只用自带运行时，与其它模拟器无关**：ApkStart 不探测、不接管、也不驱动你机器上装的 MuMu / 雷电 / 蓝叠 / WSA；
   装没装它们、它们怎么升级、端口怎么变，都不影响 ApkStart。设置里也不再提供「切换引擎」的选项。
 - **本机体检 · 自动配置**：装完先查一遍 CPU 虚拟化（VT-x/SVM）、Windows 虚拟机监控程序平台、
   显卡与显存、内存和系统版本；能自动改的（内存 / 核心 / 画质 / 渲染后端）直接写进设置并固化成驱动，
-  需要管理员权限的给按钮，只能在 BIOS 里改的告诉你怎么改。见 [docs/preflight.md](docs/preflight.md)。
+  需要管理员权限的给按钮，只能在 BIOS 里改的告诉你怎么改。见 [docs/preflight.md](docs/preflight.md)。Linux 体检改查 KVM 可用性（`/dev/kvm`）、CPU 虚拟化、显卡（lspci）与内存，给出 kvm-ok / kvm-off 结论与权限引导。
 - **驱动（兼容补丁）扩展**：如果某台机器必须改启动参数才跑得起来（老显卡 GLES 版本低、没开硬件加速、
   某版驱动一开硬件渲染就崩），可以写一份 JSON 补丁：声明匹配哪些机器、命中后改哪些参数。
   设置页里能导入、启用、导出本机模板；补丁只改白名单里的启动项，不执行任何代码。见 [docs/drivers.md](docs/drivers.md)。
@@ -230,10 +282,10 @@ ApkStart 是一个**自持**的项目，运行时组件全部由自己下载、�
 - **薄可写层**：单个 AVD 用差量用户数据 + 命名 quickboot 快照；关闭最后一个应用窗口后（空闲时）把内存状态存成快照，下次开机走恢复而不是冷启动。
 - **空闲预热（默认开启）**：像 WSA / 应用宝电脑版一样，ApkStart 一启动就在后台把安卓环境引导好（窗口全程隐藏），点应用时只剩一次 `am start`；代价是空闲常驻约 1 GB 内存，设置里可关闭。
 - **冷启动提速**：加速与引擎版本探测结果落盘缓存（按 exe 指纹失效）、跳过无谓的 `wmic` 进程枚举、开机探测改为自适应间隔（350ms 起）、guest 侧准备命令合并成一次 adb 往返；一次启动少等 5–10 秒。
-- **`/data` 由 ApkStart 自己造**：官方系统镜像里的 `userdata.img` 只是 1 MB 全零占位，真正的格式化原本由 SDK 工具完成 —— 直接拉 `emulator.exe` 会跳过这一步，于是 `/data` 挂不上、guest 掉进 recovery 重启循环，表现就是「等好几分钟还是打不开」。现在首次启动会自己生成一份 4 KB block、带 `ENCRYPT`（文件级加密）与 `ext_attr`（SELinux 标签）的 ext4，并用自带的 `qemu-img` + `resize2fs` 撑到配置的容量。实测冷启动 ~23 秒、命中快照 ~10 秒。
+- **`/data` 由 ApkStart 自己造**：官方系统镜像里的 `userdata.img` 只是 1 MB 全零占位，真正的格式化原本由 SDK 工具完成 —— 直接拉 `emulator` 会跳过这一步，于是 `/data` 挂不上、guest 掉进 recovery 重启循环，表现就是「等好几分钟还是打不开」。现在首次启动会自己生成一份 4 KB block、带 `ENCRYPT`（文件级加密）与 `ext_attr`（SELinux 标签）的 ext4，并用自带的 `qemu-img` + `resize2fs` 撑到配置的容量。实测冷启动 ~23 秒、命中快照 ~10 秒。
 - 快照完整性校验：保存被打断留下的空壳（只有几十字节的 `snapshot.pb`）会被识别并清理；新版 emulator 写的是 `ram.bin`（老版本是 `ram.img`），两种命名都认，不会再把刚存好的 3 GB 快照误判成空壳删掉。
-- **命令窗口彻底不出现**：qemu 的控制台窗口属于 `conhost.exe`，pid 和 qemu 对不上，靠 pid 白名单一个都藏不住；模拟器的网络守护进程 `netsimd` 还会自己再弹一个黑窗。现在改为「启动模拟器**之前**就打开常驻压制 + 按窗口类名/标题兜底（emulator / qemu / netsim）+ 开机 90 秒内 120ms 扫一次」。
-- **打开软件只看到软件界面**：模拟器主窗（`Android Emulator - apkstart5554`）永远不会单独出现在桌面上 —— 它要么被压制隐藏，要么已经被 `SetParent` 嵌进应用窗口。关掉应用窗口时会**先**把它从宿主窗口上摘下来并藏好，**再**销毁宿主（顺序反了 Windows 会把它重新挂到桌面并显示）；应用退出后窗口代理还会继续「守」最多 3 分钟，避免开机途中退出的那台模拟器在几十秒后把黑窗亮出来。
+- **命令窗口彻底不出现（Windows）**：qemu 的控制台窗口属于 `conhost.exe`，pid 和 qemu 对不上，靠 pid 白名单一个都藏不住；模拟器的网络守护进程 `netsimd` 还会自己再弹一个黑窗。现在改为「启动模拟器**之前**就打开常驻压制 + 按窗口类名/标题兜底（emulator / qemu / netsim）+ 开机 90 秒内 120ms 扫一次」。
+- **打开软件只看到软件界面（Windows）**：模拟器主窗（`Android Emulator - apkstart5554`）永远不会单独出现在桌面上 —— 它要么被压制隐藏，要么已经被 `SetParent` 嵌进应用窗口。关掉应用窗口时会**先**把它从宿主窗口上摘下来并藏好，**再**销毁宿主（顺序反了 Windows 会把它重新挂到桌面并显示）；应用退出后窗口代理还会继续「守」最多 3 分钟，避免开机途中退出的那台模拟器在几十秒后把黑窗亮出来。Linux 移植版当前为独立窗口模式：模拟器窗口会单独出现，嵌入/隐藏待后续适配。
 - **按需下载**：遇到仅含 ARM 原生库的应用才会补齐通用镜像；`.apks` / `.xapk` 拆分包自动用 `install-multiple` 安装。
 - **可回收**：构建时裁掉非 x86_64 的 QEMU 目标（约 400 MB）；设置页可清理旧镜像、旧快照、锁文件和遗留 AVD。
 
@@ -251,13 +303,14 @@ apkstart/
 │     ├─ arsc.js           resources.arsc 资源表解析（应用名/图标路径还原）
 │     ├─ apk.js            APK 元信息：包名/版本/启动 Activity/图标/ABI
 │     ├─ png.js            零依赖 PNG 编码器 + 程序图标绘制
-│     ├─ shortcut.js       多尺寸 ICO 生成 + .lnk 快捷方式
-│     ├─ assoc.js          .apk 文件关联（HKCU，免管理员）
+│     ├─ shortcut.js       多尺寸图标生成 + .lnk / .desktop 快捷方式
+│     ├─ assoc.js          .apk 文件关联（Windows HKCU，免管理员）
 │     ├─ adb.js            adb 客户端（安装/启动/同步/截图/…）
 │     ├─ engine.js         运行时管理：探测/模拟器托管/空闲回收
 │     ├─ sharer.js         本机 ↔ 安卓共享目录双向同步
 │     ├─ installer.js      安装流水线编排
-│     └─ store.js          应用清单与设置持久化
+│     ├─ store.js          应用清单与设置持久化
+│     └─ platform/         平台抽象层：提权/自启/托盘/关联/进程/探测（win/linux 分派）
 ├─ engine/                 运行时组件下载缓存（emulator / system-images / platform-tools）
 ├─ tools/platform-tools/   便携 adb 放置处
 ├─ test/                   单元测试 + Electron 集成测试 + 冒烟截图
@@ -268,9 +321,15 @@ apkstart/
 ## 命令行
 
 ```
+Windows：
 ApkStart.exe                      打开主界面
 ApkStart.exe <路径\to.apk>        安装 APK
 ApkStart.exe --launch <包名>      直接启动应用（桌面快捷方式使用此参数）
+
+Linux（AppImage）：
+./ApkStart-<版本>.AppImage                  打开主界面
+./ApkStart-<版本>.AppImage /path/to.apk     安装 APK
+./ApkStart-<版本>.AppImage --launch <包名>  直接启动应用（.desktop 快捷方式使用此参数）
 ```
 
 ## 测试
@@ -280,18 +339,22 @@ npm test                                   # 纯 Node 单元测试 + 引擎链�
 npm run test:boot                          # 真实引导测试：用 61MB Alpine guest 验证 QEMU 参数/建盘/优雅关机
 npm run selftest                           # 运行时自检：装好 Android 后一键验证 安装→启动→截图→共享目录
 electron test/electron-integration.js      # ICO / 快捷方式集成测试
-electron . --smoke test\shot.png           # 启动应用并截图（界面冒烟）
+electron . --smoke test/shot.png           # 启动应用并截图（界面冒烟，两平台通用）
 ```
 
 `npm run selftest` 是装好系统后的「验收命令」——它会对当前设备依次检查 adb 连接、
 Android 版本、freeform 支持、共享目录双向同步，加 `--apk 某应用.apk` 还会完整走一遍
 安装 → 独立窗口启动 → 前台确认 → 截图。
 
+> Linux 上 `npm test` 为 21 项中 19 过：`cross-pc-test`、`preflight-test` 各含一个 Windows 专属夹具
+> （UNC / 盘符路径），属预期失败，非 Linux 缺陷。
+
 ## 设计取舍（诚实说明）
 
 - **不是从零实现的 hypervisor**：安卓内核、GPU 转译、ART 运行时是数年级别的工程，本项目选择站在 AOSP/QEMU/adb 的肩膀上，把工程量集中在「原生应用级体验」上——这正是应用宝电脑版、Google Play Games PC 版等产品共同的架构思路。
 - **共享目录是同步而非挂载**：Windows 无 root 时无法在安卓侧挂载 NTFS 目录，采用秒级双向同步达到同等体验。
 - **ARM-only 应用 / 字节系应用**：设置里开启「ARM 兼容模式」即可切换到 **Android 14（API 34）Google Play 镜像**（内置新版 ndk_translation 翻译层），仅含 ARM 原生库的应用可以安装运行。**实测红果免费短剧（com.phoenix.read，arm64-v8a-only）可正常安装、进入推荐流并播放视频**——旧版 API 30 镜像上会因字节系自带非标准 signal handler 触发翻译层保护性断言（`DoBadTrampoline` SIGABRT），Android 14 镜像的新版翻译层已修复。个别应用自带更深的反模拟检测（如强制校验真实传感器/基带），仍可能受限；安装失败或启动崩溃时 ApkStart 会给出中文说明。
+- **Linux 移植版（本分支）**：走「独立窗口」路线——复用同一套 AOSP/QEMU/adb 运行时链（Linux 包 + KVM），安装→启动全链可用；Windows 的窗口嵌入（`SetParent`）/窗口代理与自动更新未移植，模拟器窗口当前单独出现。ARM 主机（aarch64）无官方 emulator 宿主包，暂不支持，长线方向是 Waydroid 后端。
 
 | 兼容模式下运行红果免费短剧（Android 14 · AEHD 硬件加速） |
 |:---:|
@@ -323,6 +386,19 @@ Android 版本、freeform 支持、共享目录双向同步，加 `--apk 某应�
 > 没加速也能跑（纯软件模拟），只是开机会慢到几分钟——这也是应用里那条提示的目的，
 > 不是启动失败。
 
+**Linux（KVM）**
+
+Linux 上只有一条加速路：**KVM**（内核自带，无需装驱动），没有 WHPX / AEHD 之分：
+
+```bash
+grep -Eoc '(vmx|svm)' /proc/cpuinfo   # >0 说明 CPU 支持虚拟化
+ls -l /dev/kvm                        # 设备节点应存在
+emulator -accel-check                 # 自带 emulator，应报 KVM ... installed and usable
+```
+
+提示无权限时，把当前用户加入 `kvm` 组并重新登录：`sudo usermod -aG kvm $USER`。
+应用内「本机体检」会给出 kvm-ok / kvm-off 结论与权限引导。没加速也能跑（纯软件模拟），只是开机很慢。
+
 ### 桌面图标不对 / 显示成 ApkStart 的图标怎么办
 
 每个安卓应用的桌面快捷方式都应该用它**自己的图标**（安装时从 APK 里解出来存到
@@ -337,6 +413,8 @@ Android 版本、freeform 支持、共享目录双向同步，加 `--apk 某应�
 >
 > 顺带说一句：每个应用的快捷方式都带自己的 AppUserModelID，
 > 所以**固定到任务栏**后，任务栏按钮和固定项用的是同一个应用图标，不会混成 ApkStart。
+>
+> Linux：快捷方式是 `.desktop` 文件、图标为 PNG（存 `~/AppData/Roaming/apkstart/icons`），图标不对同样在设置里「重建快捷方式」。
 
 ### 为什么我的 `adb devices` 看不到这台安卓设备
 
@@ -347,6 +425,12 @@ ApkStart 的 adb 服务跑在**专用端口 5044**，和系统里你自己的 ad
 ```powershell
 $env:ANDROID_ADB_SERVER_PORT = 5044
 adb devices              # 会看到 emulator-5554
+```
+
+Linux / macOS：
+
+```bash
+ANDROID_ADB_SERVER_PORT=5044 adb devices
 ```
 
 ⚠️ **不要**对着 `5555` 端口手动 `adb connect`：Play 版系统镜像会弹「允许 USB 调试吗」的系统对话框，而且它会盖在正在运行的安卓应用上，看起来像是程序出了问题。
