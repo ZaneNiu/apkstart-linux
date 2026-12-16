@@ -54,6 +54,7 @@
     "test:i18n:ui": "electron test/i18n-ui-test.js",
     "build:exe:test": "electron-builder --win nsis --x64 --config build/electron-builder-test.cjs --publish never",
     "pack:linux": "electron-builder --linux AppImage --config electron-builder.yml",
+    "pack:linux:deb": "node build/pack-deb.js",
     "icons": "electron build/build-icons.js",
     "shots": "electron build/store-shots.js",
     "pack:full": "node build/pack.js --full",
