@@ -83,6 +83,20 @@ function gpuVendorOf(name) {
  */
 let _gpuVendorCache = { vendor: 'unknown', at: 0 };
 function detectGpuVendor() {
+  // Linux：lspci 取显示控制器名，厂商识别复用 gpuVendorOf（同步，带 10 分钟缓存）
+  if (process.platform === 'linux') {
+    if (Date.now() - _gpuVendorCache.at < 600000) return _gpuVendorCache.vendor;
+    try {
+      const out = execFileSync('lspci', ['-nn'], { encoding: 'utf8', timeout: 5000 });
+      const names = String(out).split('\n').filter((l) => /VGA|3D|Display/i.test(l)).join('|');
+      const vendor = gpuVendorOf(names);
+      _gpuVendorCache = { vendor, at: Date.now() };
+      return vendor;
+    } catch (_) {
+      _gpuVendorCache = { vendor: 'unknown', at: Date.now() };
+      return 'unknown';
+    }
+  }
   if (process.platform !== 'win32') return 'unknown';
   if (Date.now() - _gpuVendorCache.at < 600000) return _gpuVendorCache.vendor;
   try {

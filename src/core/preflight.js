@@ -170,7 +170,82 @@ function probeDataPath(dir) {
  * @param {object} o { accel, dataDir } accel 由 provisioner.emulatorAccel() 传入；dataDir 用来查数据目录所在卷
  * @returns {object} hw
  */
+/**
+ * Linux 体检探测：用 platform.probe（/proc/cpuinfo、/dev/kvm）+ os + lspci + /proc/mounts
+ * 填出与 Windows 同构的 hw 对象，evaluate() 据此复用同一套评分/建议逻辑。
+ * 任何一项读不到都返回 unknown/0，绝不抛错拖垮调用方。
+ */
+async function collectLinux({ accel = null, dataDir = '' } = {}) {
+  const probe = require('./platform').probe;
+  const virt = probe.cpuVirt();
+  const kvm = probe.kvm();
+  const accelOk = !!(accel && accel.ok);
+  // GPU：lspci 显示控制器名，厂商识别复用 doctor.gpuVendorOf
+  let gpuName = '';
+  try {
+    const { execFile } = require('child_process');
+    const out = await new Promise((res) => execFile('lspci', ['-nn'], { timeout: 5000 }, (e, o) => res(e ? '' : String(o || ''))));
+    const lines = out.split('\n').filter((l) => /VGA|3D|Display/i.test(l) && !/virtual|basic/i.test(l));
+    const m = /:\s+(.+?)\s+\[[0-9a-f]{4}:[0-9a-f]{4}\]/i.exec(lines[0] || '');
+    gpuName = m ? m[1].trim() : (lines[0] || '').replace(/^.*?:\s+/, '').trim();
+  } catch (_) { /* 读不到就是 unknown */ }
+  const vendor = require('./doctor').gpuVendorOf(gpuName);
+  const cpus = os.cpus() || [];
+  // 数据目录所在文件系统：/proc/mounts 最长匹配挂载点；网络文件系统按网络盘处理
+  let fsType = '';
+  let netFs = false;
+  try {
+    const target = path.resolve(dataDir || os.homedir());
+    let best = '';
+    for (const line of fs.readFileSync('/proc/mounts', 'utf8').split('\n')) {
+      const parts = line.split(/\s+/);
+      const mp = parts[1];
+      const type = parts[2];
+      if (!mp || !type) continue;
+      const mnt = mp.replace(/\\040/g, ' ');
+      if (target === mnt || target.startsWith(mnt.endsWith('/') ? mnt : mnt + '/')) {
+        if (mnt.length > best.length) { best = mnt; fsType = type; }
+      }
+    }
+    netFs = /^(nfs|cifs|smb|fuse\.sshfs|9p)/i.test(fsType);
+  } catch (_) { /* ignore */ }
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    osBuild: 0,
+    cpu: {
+      name: ((cpus[0] && cpus[0].model) || '').trim(),
+      cores: cpus.length,
+      threads: cpus.length,
+      // vmx/svm 标志在 = 虚拟化可用；不在则无法区分 BIOS 关闭与不支持，记 unknown
+      vtSupported: virt.vt ? true : 'unknown',
+      vtFirmware: virt.vt ? true : null,
+      slat: virt.vt ? true : 'unknown',
+    },
+    memory: {
+      totalMB: Math.round(os.totalmem() / 1048576),
+      freeMB: Math.round(os.freemem() / 1048576),
+    },
+    gpu: { name: gpuName, vendor, vramMB: 0, driverVersion: '', driverDate: '', status: '' },
+    virtualization: {
+      hypervisorPresent: kvm.accessible,
+      hypervisorPlatform: 'unknown',
+      vmPlatform: 'unknown',
+      hyperV: 'unknown',
+      winHvApi: false,
+      vmCompute: false,
+      aehdInstalled: false,
+      accelOk,
+      accelKind: accel && accel.ok ? String(accel.kind || 'kvm') : 'none',
+    },
+    disk: { letter: '', unc: false, fileSystem: fsType.toUpperCase(), driveType: netFs ? 4 : 3 },
+    security: { hvci: null },
+    dataPath: probeDataPath(dataDir || os.homedir()),
+  };
+}
+
 async function collect({ accel = null, dataDir = '' } = {}) {
+  if (process.platform !== 'win32') return collectLinux({ accel, dataDir });
   const [raw, feats] = process.platform === 'win32'
     ? await Promise.all([psJson(HW_SCRIPT(diskLetterOf(dataDir))), psJson(FEATURE_SCRIPT)])
     : [null, null];
@@ -331,6 +406,8 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
   const cpu = hw.cpu || {};
   const gpu = hw.gpu || {};
   const mem = hw.memory || {};
+  // 平台口径：未显式给 platform 时按 Windows 处理（兼容旧夹具/纯函数测试）
+  const isWin = !hw.platform || hw.platform === 'win32';
   const items = [];
 
   const add = (item) => items.push(item);
@@ -375,35 +452,43 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
     });
   }
 
-  // ---- 2. Windows 侧：WHPX / Hyper-V ----
-  const hp = String(v.hypervisorPlatform || 'unknown');
-  const hpxOn = hp === 'enabled' || (hp === 'unknown' && v.winHvApi && v.hypervisorPresent);
-  if (hpxOn) {
-    add({
-      key: 'whpx-ok',
-      level: 'ok',
-      title: t('preflight.whpx-ok.title'),
-      detail: v.hypervisorPresent
-        ? t('preflight.whpx-ok.detailRunning')
-        : t('preflight.whpx-ok.detailRestart'),
-      action: null,
-    });
-  } else if (edition === 'store') {
-    add({
-      key: 'whpx-off',
-      level: 'bad',
-      title: t('preflight.whpx-off.title'),
-      detail: t('preflight.whpx-off.detailStore'),
-      action: { kind: 'elevate', id: 'virtualization', label: t('preflight.whpx-off.labelStore') },
-    });
+  // ---- 2. 加速平台：Windows=WHPX/Hyper-V，Linux=KVM ----
+  if (isWin) {
+    const hp = String(v.hypervisorPlatform || 'unknown');
+    const hpxOn = hp === 'enabled' || (hp === 'unknown' && v.winHvApi && v.hypervisorPresent);
+    if (hpxOn) {
+      add({
+        key: 'whpx-ok',
+        level: 'ok',
+        title: t('preflight.whpx-ok.title'),
+        detail: v.hypervisorPresent
+          ? t('preflight.whpx-ok.detailRunning')
+          : t('preflight.whpx-ok.detailRestart'),
+        action: null,
+      });
+    } else if (edition === 'store') {
+      add({
+        key: 'whpx-off',
+        level: 'bad',
+        title: t('preflight.whpx-off.title'),
+        detail: t('preflight.whpx-off.detailStore'),
+        action: { kind: 'elevate', id: 'virtualization', label: t('preflight.whpx-off.labelStore') },
+      });
+    } else {
+      add({
+        key: 'whpx-off',
+        level: 'bad',
+        title: t('preflight.whpx-off.title'),
+        detail: t('preflight.whpx-off.detailInstaller'),
+        action: { kind: 'elevate', id: 'virtualization', label: t('preflight.whpx-off.labelInstaller') },
+      });
+    }
+  } else if (v.hypervisorPresent) {
+    // KVM 是宿主能力，独立于 emulator 是否已下载：以 /dev/kvm 可读写为准。
+    // KVM 文案暂用直串，Phase 3 统一并入 i18n 词典
+    add({ key: 'kvm-ok', level: 'ok', title: 'KVM 硬件加速可用', detail: '/dev/kvm 可读写，emulator 安装后将以 accel=kvm 全速运行', action: null });
   } else {
-    add({
-      key: 'whpx-off',
-      level: 'bad',
-      title: t('preflight.whpx-off.title'),
-      detail: t('preflight.whpx-off.detailInstaller'),
-      action: { kind: 'elevate', id: 'virtualization', label: t('preflight.whpx-off.labelInstaller') },
-    });
+    add({ key: 'kvm-off', level: 'bad', title: 'KVM 不可用', detail: '未找到 /dev/kvm 或当前用户无读写权限：在 BIOS 开启虚拟化、加载 kvm 模块，并把用户加入 kvm 组后重新登录', action: { kind: 'manual', id: 'kvm', label: '查看 KVM 配置指引' } });
   }
 
   // ---- 3. 硬件加速当前是否真的能用 ----
@@ -411,7 +496,7 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
     add({
       key: 'accel-ok',
       level: 'ok',
-      title: t('preflight.accel-ok.title', [v.accelKind === 'aehd' ? 'AEHD' : 'WHPX']),
+      title: t('preflight.accel-ok.title', [v.accelKind === 'aehd' ? 'AEHD' : (v.accelKind === 'kvm' ? 'KVM' : 'WHPX')]),
       detail: t('preflight.accel-ok.detail'),
       action: null,
     });
@@ -420,10 +505,10 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
       key: 'accel-off',
       level: 'warn',
       title: t('preflight.accel-off.title'),
-      detail: edition === 'installer' && v.vtFirmware !== false
+      detail: isWin && edition === 'installer' && v.vtFirmware !== false
         ? t('preflight.accel-off.detailInstaller')
         : t('preflight.accel-off.detailPlain'),
-      action: edition === 'installer' && v.vtFirmware !== false
+      action: isWin && edition === 'installer' && v.vtFirmware !== false
         ? { kind: 'elevate', id: 'accel', label: t('preflight.accel-off.label') }
         : null,
     });
@@ -486,7 +571,7 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
   }
 
   const build = Number(hw.osBuild) || 0;
-  if (build && build < 19041) {
+  if (isWin && build && build < 19041) {
     add({
       key: 'os-old',
       level: 'warn',
@@ -515,7 +600,7 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
   // 6.2 内存完整性（HVCI）会拦下 AEHD 内核驱动
   //     WHPX 不受影响，所以已经跑在 WHPX 上就不用吓用户。
   const hvci = hw.security ? hw.security.hvci : null;
-  if (hvci === true && !(v.accelOk && v.accelKind === 'whpx')) {
+  if (isWin && hvci === true && !(v.accelOk && v.accelKind === 'whpx')) {
     add({
       key: 'hvci-on',
       level: 'warn',
@@ -530,7 +615,7 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
   const fsName = String(disk.fileSystem || '').toUpperCase();
   const netOrRemovable = disk.driveType === 4 || disk.driveType === 2 || disk.unc === true;
   const badFs = fsName && !/^(NTFS|REFS)$/.test(fsName);
-  if (netOrRemovable || badFs) {
+  if (netOrRemovable || (isWin && badFs)) {
     const what = disk.unc
       ? t('preflight.disk-fs.network')
       : (disk.driveType === 4
@@ -550,7 +635,7 @@ function evaluate({ hw = {}, settings = {}, edition = 'installer' } = {}) {
 
   // 6.4 中文/非 ASCII 数据目录，且 8.3 短名被系统关掉
   const dp = hw.dataPath || {};
-  if (dp.nonAscii && !dp.shortOk) {
+  if (isWin && dp.nonAscii && !dp.shortOk) {
     add({
       key: 'path-nonascii',
       level: 'bad',

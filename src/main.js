@@ -2631,6 +2631,11 @@ function registerIpc() {
   /** 提权安装 AEHD 驱动：弹出 UAC，用户确认后静默安装 */
   ipcMain.handle('provision:enableAccel', async () => {
     try {
+      // Linux：加速 = KVM，无 AEHD/UAC 流程，直接返回当前加速结论。
+      if (process.platform !== 'win32') {
+        const accel = await runtime.provisioner.emulatorAccel();
+        return { ok: accel.ok, accel, error: accel.ok ? '' : accel.note };
+      }
       const p = runtime.provisioner.paths();
       const bat = path.join(p.aehdDir, 'silent_install.bat');
       if (!fs.existsSync(bat)) {
@@ -2667,6 +2672,18 @@ function registerIpc() {
    */
   ipcMain.handle('provision:enableVirtualization', async () => {
     try {
+      // Linux：没有「Windows 功能 / UAC」流程，虚拟化取决于 KVM。
+      // 直接返回 KVM 状态与权限引导，不去拉 PowerShell / 装 AEHD。
+      if (process.platform !== 'win32') {
+        const platform = require('./core/platform');
+        const r = await platform.elevation.enableVirtualization();
+        const hint = platform.elevation.kvmHint();
+        const accel = await runtime.provisioner.emulatorAccel();
+        return {
+          ok: r.ok, already: r.ok, accel, kvm: r.kvm, hint,
+          note: r.ok ? t('m0453') : (accel.note || ''),
+        };
+      }
       const accel = await runtime.provisioner.emulatorAccel();
       if (accel.ok) return { ok: true, already: true, accel, note: t('m0453') };
 
