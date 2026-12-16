@@ -144,3 +144,26 @@ git push gitee main;  git push gitee v0.3.5
 CI：`release.yml` 会构建便携版（95MB zip）、完整版 Setup（~1.35GB）与运行时整包
 （~1.36GB），同步便携版到 Gitee（需要 `GITEE_TOKEN` secret，缺了会直接失败而不是静默跳过）。
 `full` job 的 xz 压缩约 40 分钟，属正常。
+
+## 8. Linux 开发机（Deepin 25 x86_64，linux-port 分支）
+
+> 2026-12-16 实测。与上面 Windows 沙箱记录相互独立；Linux 侧没有那些沙箱坑。
+
+| 项 | 事实 |
+|---|---|
+| Node / npm | v22.22.3 / 10.9.8，系统 PATH 直接可用 |
+| 依赖安装 | `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install` |
+| KVM | `/dev/kvm` 经 ACL 授予当前用户读写，无需加组；`emulator -accel-check` 验证 |
+| 显示会话 | X11 + DDE；GUI/模拟器验证必须显式 `env DISPLAY=:0`（工具 shell 无 DISPLAY） |
+| 窗口工具 | `wmctrl` / `xdotool`（apt 安装），LinuxAgent 依赖 |
+| 数据目录 | `~/AppData/Roaming/apkstart`（runtime / system-images / avd / logs） |
+| 共享目录 | `~/ApkStartShared` |
+| 测试 | `npm test` 21/21；`node test/platform-test.js` 16/16；`node test/agent-linux-test.js` 14/14 |
+| 打包 | `npm run pack:linux` → `dist/release/ApkStart-0.6.7.AppImage`（轻量版） |
+
+Linux 侧注意：
+
+- 带窗冒烟脚本输出要落日志文件再 tail，管道直连超时会丢输出。
+- `pkill -f` 的模式会匹配到自身所在 bash 的 cmdline 导致自杀；用显式 PID 或括号模式。
+- adb 授权对话框残留时用「重置安卓数据」（`-wipe-data` 冷启动）重新注入公钥，不要手删 userdata 文件。
+- 弱网/代理下运行时下载用单连接续传更稳（多连接 TLS 易断）。

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, linux-port]
   pull_request:
   workflow_dispatch:
 
@@ -40,3 +40,38 @@ jobs:
           $out = & .\test\pointer-hook-logic.ps1
           $out | ForEach-Object { Write-Host $_ }
           if (-not ($out -contains 'POINTER_HOOK_LOGIC_OK')) { exit 1 }
+
+  test-linux:
+    name: 单元测试（Linux / Node ${{ matrix.node }}）
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      # 单元测试不需要 Electron 二进制，跳过下载以加快 CI
+      - name: 安装依赖
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      # platform-test 的文件关联往返用例需要 xdg-mime（XDG 临时目录隔离，不碰真实桌面）
+      - name: 安装 xdg-utils
+        run: sudo apt-get update && sudo apt-get install -y xdg-utils
+
+      - name: 运行测试
+        run: npm test
+
+      # 平台抽象层 + Linux 窗口代理（fake exec/env 注入，无需 X 会话/KVM）
+      - name: 平台层与 LinuxAgent 测试
+        run: |
+          node test/platform-test.js
+          node test/agent-linux-test.js

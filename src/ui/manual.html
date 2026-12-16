@@ -87,16 +87,22 @@ tbody tr:nth-child(even){background:#fbfcfd}
 <a class="toc-l3" href="#6-14-数据目录迁移与-1tb-大容量">6.14 数据目录迁移与 1TB 大容量</a>
 <a class="toc-l2" href="#7-命令行参考">7. 命令行参考</a>
 <a class="toc-l2" href="#8-数据与目录说明">8. 数据与目录说明</a>
-<a class="toc-l2" href="#9-获取帮助与反馈">9. 获取帮助与反馈</a></div>
+<a class="toc-l2" href="#9-获取帮助与反馈">9. 获取帮助与反馈</a>
+<a class="toc-l2" href="#10-linux-移植版-appimage">10. Linux 移植版（AppImage）</a>
+<a class="toc-l3" href="#10-1-平台要求与安装">10.1 平台要求与安装</a>
+<a class="toc-l3" href="#10-2-与-windows-版的差异">10.2 与 Windows 版的差异</a>
+<a class="toc-l3" href="#10-3-数据目录与文件互通">10.3 数据目录与文件互通</a>
+<a class="toc-l3" href="#10-4-常见问题-linux">10.4 常见问题（Linux）</a>
+<a class="toc-l3" href="#10-5-从源码构建与测试">10.5 从源码构建与测试</a></div>
 </aside>
 <main>
 <h1 id="apkstart-产品使用手册与问题解决方案">ApkStart 产品使用手册与问题解决方案</h1>
-<blockquote>版本：v0.6.7 · 平台：Windows 10/11 x64 · 更新：2026-12-15  ApkStart 是一个 Windows 上的安卓应用运行器：<strong>让安卓应用像 Windows 原生软件一样安装、出现在桌面、双击即用。</strong> 本手册先教你怎么用，再按「症状」给出可照做的解决方案。所有步骤都对应软件里真实存在的按钮和菜单。</blockquote>
+<blockquote>版本：v0.6.7 · 平台：Windows 10/11 x64 · Linux x86_64（移植版，见第 10 章） · 更新：2026-12-16  ApkStart 是一个桌面端安卓应用运行器（Windows 完整版 / Linux 移植版）：<strong>让安卓应用像原生软件一样安装、出现在桌面、双击即用。</strong> 本手册先教你怎么用，再按「症状」给出可照做的解决方案。所有步骤都对应软件里真实存在的按钮和菜单。</blockquote>
 <hr/>
 <h2 id="目录">目录</h2>
 <ol><li><a href="#1-30-秒看懂-apkstart">30 秒看懂 ApkStart</a></li><li><a href="#2-安装与首次启动">安装与首次启动</a></li><li><a href="#3-日常使用">日常使用</a></li><li><a href="#4-理解三个核心概念看懂报错的关键">理解三个核心概念（看懂报错的关键）</a></li><li><a href="#5-遇到问题先做这一步体检与自动检测">遇到问题先做这一步：体检与自动检测</a></li><li><a href="#6-常见问题解决方案">常见问题解决方案</a></li></ol>
 <ul><li><a href="#61-提示未启用硬件加速--开机很慢">6.1 提示「未启用硬件加速」 / 开机很慢</a></li><li><a href="#62-安装失败install_failed_">6.2 安装失败（INSTALL_FAILED_*）</a></li><li><a href="#63-系统镜像没有-arm-转译层--arm-应用装不上或闪退">6.3 系统镜像没有 ARM 转译层 / ARM 应用装不上或闪退</a></li><li><a href="#64-adb-未授权允许-usb-调试">6.4 adb 未授权（允许 USB 调试）</a></li><li><a href="#65-双击图标没反应--一直转圈--出现带旋转按钮的窗口">6.5 双击图标没反应 / 一直转圈 / 出现带旋转按钮的窗口</a></li><li><a href="#66-其它启动类问题速查表">6.6 其它启动类问题速查表</a></li><li><a href="#67-应用没有声音--声音很小">6.7 应用没有声音 / 声音很小</a></li><li><a href="#68-商店版启动失败--0xc0000135dll-加载失败">6.8 商店版启动失败 / 0xC0000135（DLL 加载失败）</a></li><li><a href="#69-应用用不到麦克风--无法语音通话录音">6.9 应用用不到麦克风 / 无法语音通话录音</a></li><li><a href="#610-独显--核显渲染显卡偏好">6.10 独显 / 核显渲染（显卡偏好）</a></li><li><a href="#611-界面语言多语言">6.11 界面语言（多语言）</a></li><li><a href="#612-用自己下载的系统镜像">6.12 用自己下载的系统镜像</a></li><li><a href="#613-magisk面具root实验性">6.13 Magisk（面具）root（实验性）</a></li><li><a href="#614-数据目录迁移与-1tb-大容量">6.14 数据目录迁移与 1TB 大容量</a></li></ul>
-<ol><li><a href="#7-命令行参考">命令行参考</a></li><li><a href="#8-数据与目录说明">数据与目录说明</a></li><li><a href="#9-获取帮助与反馈">获取帮助与反馈</a></li></ol>
+<ol><li><a href="#7-命令行参考">命令行参考</a></li><li><a href="#8-数据与目录说明">数据与目录说明</a></li><li><a href="#9-获取帮助与反馈">获取帮助与反馈</a></li><li><a href="#10-linux-移植版-appimage">Linux 移植版（AppImage）</a></li></ol>
 <hr/>
 <h2 id="1-30-秒看懂-apkstart">1. 30 秒看懂 ApkStart</h2>
 <pre><code>桌面图标（真实应用图标 .lnk）
@@ -298,6 +304,26 @@ ApkStart.exe --launch &lt;包名&gt;          直接启动应用（桌面快捷�
 <p>反馈问题时请附上三样东西，能大幅加快定位：</p>
 <ol><li><strong>诊断报告</strong>：设置 → 诊断与修复 → 导出诊断报告；</li><li><strong>app.log 最后 20 行</strong>：<code>%APPDATA%\ApkStart\logs\app.log</code>；</li><li><strong>你的版本与形态</strong>：如"商店版 0.6.7"或"完整便携版 0.6.7"。</li></ol>
 <ul><li>GitHub：&lt;https://github.com/RoutineMiku/apkstart&gt;（Issues / Releases）</li><li>Gitee：&lt;https://gitee.com/daily-miku/apkstart&gt;</li></ul>
+<hr/>
+<h2 id="10-linux-移植版-appimage">10. Linux 移植版（AppImage）</h2>
+<p>Linux 版是 ApkStart 的移植版本（x86_64），核心链路与 Windows 版一致：解析 APK → 部署运行时 → 开机 → 安装 → 启动 → 文件互通。应用以<strong>独立模拟器窗口</strong>运行（detached 模式），不提供 Windows 版的「应用即窗口」嵌窗观感；设置页的窗口嵌入选项在 Linux 上锁定为独立模式。</p>
+<h3 id="10-1-平台要求与安装">10.1 平台要求与安装</h3>
+<ul><li>x86_64 Linux 发行版（Deepin / UOS / Ubuntu 等 glibc 系）；ARM64 暂不支持（官方模拟器无 linux-arm64 宿主包）。</li><li>推荐 X11 会话，并安装 <code>wmctrl</code> 与 <code>xdotool</code>：窗口聚焦、摆位与标题改写依赖它们；Wayland 会话下这些操作交给窗口管理器，行为可能不同。</li><li>KVM 加速：<code>/dev/kvm</code> 需对当前用户可读写（加入 kvm 组或由管理员授予 ACL）。无 KVM 时回退纯软件模拟，开机极慢。</li><li>AppImage 运行需要 FUSE2；无 FUSE 时可用 <code>--appimage-extract-and-run</code> 解包运行。</li></ul>
+<p>安装步骤：</p>
+<ol><li>下载 <code>ApkStart-0.6.7.AppImage</code>（轻量版，不内置运行时）；</li><li><code>chmod +x ApkStart-0.6.7.AppImage</code> 后双击或命令行运行；</li><li>首次启动按引导自动下载运行时（adb / emulator / Android 14 x86_64 系统镜像，合计数 GB，请预留磁盘与网络时间）。</li></ol>
+<h3 id="10-2-与-windows-版的差异">10.2 与 Windows 版的差异</h3>
+<div class="tw"><table><thead><tr><th>项目</th><th>Windows 版</th><th>Linux 移植版</th></tr></thead><tbody><tr><td>窗口模式</td><td>嵌入 / 独立可选</td><td>锁定独立窗口（detached）</td></tr><tr><td>文件关联</td><td>注册表</td><td>xdg-mime + .desktop，取消关联可还原原默认</td></tr><tr><td>桌面图标</td><td>.lnk + .ico</td><td>.desktop + PNG（应用菜单同步注册）</td></tr><tr><td>开机自启</td><td>注册表 Run 键</td><td>XDG autostart .desktop</td></tr><tr><td>托盘</td><td>原生托盘</td><td>AppIndicator（缺库时自动降级，不影响主功能）</td></tr><tr><td>键位映射</td><td>全局鼠标钩子 + 按键注入</td><td>无全局钩子；壳窗口聚焦时按键注入可用</td></tr><tr><td>显卡偏好 / 自动更新 / 商店版</td><td>支持</td><td>未移植</td></tr><tr><td>体检项</td><td>WHPX / Hyper-V / AEHD 等</td><td>KVM 可用性 / 权限等 Linux 项</td></tr></tbody></table></div>
+<h3 id="10-3-数据目录与文件互通">10.3 数据目录与文件互通</h3>
+<div class="tw"><table><thead><tr><th>用途</th><th>位置</th></tr></thead><tbody><tr><td>应用数据总目录</td><td><code>~/AppData/Roaming/apkstart</code></td></tr><tr><td>运行时（adb / emulator）</td><td><code>~/AppData/Roaming/apkstart/runtime</code></td></tr><tr><td>系统镜像 / AVD / 快照</td><td><code>~/AppData/Roaming/apkstart/system-images</code> / <code>avd</code></td></tr><tr><td>应用图标</td><td><code>~/AppData/Roaming/apkstart/icons/</code>（PNG）</td></tr><tr><td>设置与清单 / 日志</td><td><code>settings.json</code> / <code>apps.json</code> / <code>logs/</code>（同总目录下）</td></tr><tr><td>Linux ↔ 安卓共享目录</td><td><code>~/ApkStartShared</code> ↔ <code>/sdcard/ApkStartShared</code></td></tr></tbody></table></div>
+<p>共享目录与 Windows 版是同一套双向同步机制，设置 → 集成与文件 → 文件互通里可「立即同步」或「打开目录」。</p>
+<h3 id="10-4-常见问题-linux">10.4 常见问题（Linux）</h3>
+<ul><li><strong>提示没有硬件加速 / 开机极慢</strong>：确认 <code>/dev/kvm</code> 存在且当前用户可读写；<code>emulator -accel-check</code> 应报 KVM usable。权限不足时加入 kvm 组并重新登录。</li><li><strong>adb 未授权对话框反复出现</strong>：在设置里执行一次「重置安卓数据」（-wipe-data 冷启动）重新注入 adb 公钥，参见 6.4。</li><li><strong>窗口不聚焦 / 不改标题 / 摆位异常</strong>：多发生在 Wayland 会话；切到 X11 会话可获得完整窗口代理能力。</li><li><strong>双击 APK 没反应</strong>：确认已在设置 → 系统集成里注册 .apk 关联，且系统文件管理器尊重 xdg-mime 默认。</li></ul>
+<blockquote>Linux 版为社区移植，问题反馈请附诊断报告与 <code>~/AppData/Roaming/apkstart/logs/app.log</code> 最后 20 行，并注明发行版与 X11/Wayland 会话类型。</blockquote>
+<h3 id="10-5-从源码构建与测试">10.5 从源码构建与测试</h3>
+<pre><code>npm install                     # 建议 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+npm test                        # 纯 Node 测试链（Linux 21/21）
+npm run pack:linux              # 产出 dist/release/ApkStart-0.6.7.AppImage（轻量版）</code></pre>
+<p>运行时与系统镜像不打进 AppImage，首次启动时按 10.1 的流程在线获取；KVM、wmctrl / xdotool 为宿主环境依赖，构建本身不需要。</p>
 <hr/>
 <p>*本手册对应 v0.6.7，随版本更新。若界面文案与此处略有出入，以软件内实际显示为准。*</p>
 </main>

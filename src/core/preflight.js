@@ -137,7 +137,9 @@ function diskLetterOf(dir) {
   const p = String(dir || '');
   if (/^\\\\[^\\]/.test(p)) return '';
   const root = (() => {
-    try { return path.parse(p).root; } catch (_) { return ''; }
+    // 显式 win32 语义：本函数契约是 Windows 盘符/UNC，不随宿主 OS 变化
+    // （Linux 上 path.parse 把 D:\ 当相对路径，root 为空会误判成 C；Phase 3.1）。
+    try { return path.win32.parse(p).root; } catch (_) { return ''; }
   })();
   const m = /^([A-Za-z]):/.exec(root);
   return m ? m[1].toUpperCase() : 'C';

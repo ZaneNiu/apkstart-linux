@@ -34,10 +34,14 @@ const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8')
   console.log('\n[跨机器 · 本地文件 URL]');
 
   test('pathToFileURL 会把 # % 空格和中文正确编码', () => {
-    const href = pathToFileURL('D:\\我的应用#1\\图标 100%.png').href;
-    assert.ok(href.startsWith('file:///D:/'), href);
+    // pathToFileURL 对相对路径按 cwd 解析：夹具必须用本平台绝对路径，
+    // Windows 盘符夹具在 Linux 会被当相对路径而误报（Phase 3.1 平台条件化）。
+    const isWin = process.platform === 'win32';
+    const fixture = isWin ? 'D:\\我的应用#1\\图标 100%.png' : '/tmp/我的应用#1/图标 100%.png';
+    const href = pathToFileURL(fixture).href;
+    assert.ok(href.startsWith(isWin ? 'file:///D:/' : 'file:///tmp/'), href);
     assert.ok(!href.includes('#'), '未编码的 # 会把后面全变成 fragment');
-    assert.ok(!href.includes('%1\\'), '不能出现半编码的路径');
+    if (isWin) assert.ok(!href.includes('%1\\'), '不能出现半编码的路径');
     assert.ok(/%23/.test(href), '# 应编码为 %23');
     assert.ok(/%25/.test(href), '% 应编码为 %25');
     assert.ok(/%E6%88%91/.test(href), '中文应做 UTF-8 百分号编码');

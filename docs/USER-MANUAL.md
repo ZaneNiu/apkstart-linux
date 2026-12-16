@@ -1,8 +1,8 @@
 # ApkStart 产品使用手册与问题解决方案
 
-> 版本：v0.6.7 · 平台：Windows 10/11 x64 · 更新：2026-12-15
+> 版本：v0.6.7 · 平台：Windows 10/11 x64 · Linux x86_64（移植版，见第 10 章） · 更新：2026-12-16
 >
-> ApkStart 是一个 Windows 上的安卓应用运行器：**让安卓应用像 Windows 原生软件一样安装、出现在桌面、双击即用。**
+> ApkStart 是一个桌面端安卓应用运行器（Windows 完整版 / Linux 移植版）：**让安卓应用像原生软件一样安装、出现在桌面、双击即用。**
 > 本手册先教你怎么用，再按「症状」给出可照做的解决方案。所有步骤都对应软件里真实存在的按钮和菜单。
 
 ---
@@ -32,6 +32,7 @@
 7. [命令行参考](#7-命令行参考)
 8. [数据与目录说明](#8-数据与目录说明)
 9. [获取帮助与反馈](#9-获取帮助与反馈)
+10. [Linux 移植版（AppImage）](#10-linux-移植版-appimage)
 
 ---
 
@@ -572,6 +573,70 @@ ApkStart.exe --launch <包名>          直接启动应用（桌面快捷方式�
 
 - GitHub：<https://github.com/RoutineMiku/apkstart>（Issues / Releases）
 - Gitee：<https://gitee.com/daily-miku/apkstart>
+
+---
+
+## 10. Linux 移植版（AppImage）
+
+Linux 版是 ApkStart 的移植版本（x86_64），核心链路与 Windows 版一致：解析 APK → 部署运行时 → 开机 → 安装 → 启动 → 文件互通。应用以**独立模拟器窗口**运行（detached 模式），不提供 Windows 版的「应用即窗口」嵌窗观感；设置页的窗口嵌入选项在 Linux 上锁定为独立模式。
+
+### 10.1 平台要求与安装
+
+- x86_64 Linux 发行版（Deepin / UOS / Ubuntu 等 glibc 系）；ARM64 暂不支持（官方模拟器无 linux-arm64 宿主包）。
+- 推荐 X11 会话，并安装 `wmctrl` 与 `xdotool`：窗口聚焦、摆位与标题改写依赖它们；Wayland 会话下这些操作交给窗口管理器，行为可能不同。
+- KVM 加速：`/dev/kvm` 需对当前用户可读写（加入 kvm 组或由管理员授予 ACL）。无 KVM 时回退纯软件模拟，开机极慢。
+- AppImage 运行需要 FUSE2；无 FUSE 时可用 `--appimage-extract-and-run` 解包运行。
+
+安装步骤：
+
+1. 下载 `ApkStart-0.6.7.AppImage`（轻量版，不内置运行时）；
+2. `chmod +x ApkStart-0.6.7.AppImage` 后双击或命令行运行；
+3. 首次启动按引导自动下载运行时（adb / emulator / Android 14 x86_64 系统镜像，合计数 GB，请预留磁盘与网络时间）。
+
+### 10.2 与 Windows 版的差异
+
+| 项目 | Windows 版 | Linux 移植版 |
+|---|---|---|
+| 窗口模式 | 嵌入 / 独立可选 | 锁定独立窗口（detached） |
+| 文件关联 | 注册表 | xdg-mime + .desktop，取消关联可还原原默认 |
+| 桌面图标 | .lnk + .ico | .desktop + PNG（应用菜单同步注册） |
+| 开机自启 | 注册表 Run 键 | XDG autostart .desktop |
+| 托盘 | 原生托盘 | AppIndicator（缺库时自动降级，不影响主功能） |
+| 键位映射 | 全局鼠标钩子 + 按键注入 | 无全局钩子；壳窗口聚焦时按键注入可用 |
+| 显卡偏好 / 自动更新 / 商店版 | 支持 | 未移植 |
+| 体检项 | WHPX / Hyper-V / AEHD 等 | KVM 可用性 / 权限等 Linux 项 |
+
+### 10.3 数据目录与文件互通
+
+| 用途 | 位置 |
+|---|---|
+| 应用数据总目录 | `~/AppData/Roaming/apkstart` |
+| 运行时（adb / emulator） | `~/AppData/Roaming/apkstart/runtime` |
+| 系统镜像 / AVD / 快照 | `~/AppData/Roaming/apkstart/system-images` / `avd` |
+| 应用图标 | `~/AppData/Roaming/apkstart/icons/`（PNG） |
+| 设置与清单 / 日志 | `settings.json` / `apps.json` / `logs/`（同总目录下） |
+| Linux ↔ 安卓共享目录 | `~/ApkStartShared` ↔ `/sdcard/ApkStartShared` |
+
+共享目录与 Windows 版是同一套双向同步机制，设置 → 集成与文件 → 文件互通里可「立即同步」或「打开目录」。
+
+### 10.4 常见问题（Linux）
+
+- **提示没有硬件加速 / 开机极慢**：确认 `/dev/kvm` 存在且当前用户可读写；`emulator -accel-check` 应报 KVM usable。权限不足时加入 kvm 组并重新登录。
+- **adb 未授权对话框反复出现**：在设置里执行一次「重置安卓数据」（-wipe-data 冷启动）重新注入 adb 公钥，参见 6.4。
+- **窗口不聚焦 / 不改标题 / 摆位异常**：多发生在 Wayland 会话；切到 X11 会话可获得完整窗口代理能力。
+- **双击 APK 没反应**：确认已在设置 → 系统集成里注册 .apk 关联，且系统文件管理器尊重 xdg-mime 默认。
+
+> Linux 版为社区移植，问题反馈请附诊断报告与 `~/AppData/Roaming/apkstart/logs/app.log` 最后 20 行，并注明发行版与 X11/Wayland 会话类型。
+
+### 10.5 从源码构建与测试
+
+```
+npm install                     # 建议 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+npm test                        # 纯 Node 测试链（Linux 21/21）
+npm run pack:linux              # 产出 dist/release/ApkStart-0.6.7.AppImage（轻量版）
+```
+
+运行时与系统镜像不打进 AppImage，首次启动时按 10.1 的流程在线获取；KVM、wmctrl / xdotool 为宿主环境依赖，构建本身不需要。
 
 ---
 
