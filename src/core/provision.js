@@ -18,10 +18,14 @@ const { Sources } = require('./sources');
 const { cmpVer } = require('./version');
 
 const IS_WIN = process.platform === 'win32';
+const platform = require('./platform');
+const EXE_EXT = platform.exeExt;
 
 const SOURCES = {
   adb: [
-    'https://dl.google.com/android/repository/platform-tools-latest-windows.zip',
+    IS_WIN
+      ? 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
+      : 'https://dl.google.com/android/repository/platform-tools-latest-linux.zip',
   ],
   qemuIndex: 'https://qemu.weilnetz.de/w64/',
   qemuFallback: [
@@ -35,7 +39,9 @@ const SOURCES = {
   ],
   aehdFallback: 'https://dl.google.com/android/repository/aehd-windows_v2.2.zip',
   // 兜底：索引不可用时直接用的已知版本
-  emulatorFallback: 'https://dl.google.com/android/repository/emulator-windows_x64-16847572.zip',
+  emulatorFallback: IS_WIN
+    ? 'https://dl.google.com/android/repository/emulator-windows_x64-16847572.zip'
+    : 'https://dl.google.com/android/repository/emulator-linux_x64-17187113.zip',
   sysimgFallback: 'https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-34_r14.zip',
   // ARM 兼容镜像（Google Play 版，内置 native bridge）
   playImgIndex: 'https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-3.xml',
@@ -191,13 +197,19 @@ class Provisioner {
 
   /** 缓存指纹：引擎文件与加速驱动任一变化就换 key */
   _envKey(exe) {
-    const aehd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'drivers', 'aehd.sys');
-    return [
+    const parts = [
       String(exe || '').replace(/\\/g, '/').toLowerCase(),
       statKey(exe),
-      statKey(aehd),
-      fs.existsSync('C:\\Windows\\System32\\WinHvPlatform.dll') ? '1' : '0',
-    ].join('|');
+    ];
+    if (IS_WIN) {
+      const aehd = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'drivers', 'aehd.sys');
+      parts.push(statKey(aehd), fs.existsSync('C:\\Windows\\System32\\WinHvPlatform.dll') ? '1' : '0');
+    } else {
+      // Linux：加速结论取决于 /dev/kvm 的存在性与权限，任一变化就换 key
+      const k = platform.probe.kvm();
+      parts.push(`kvm:${k.present ? 1 : 0}:${k.accessible ? 1 : 0}`);
+    }
+    return parts.join('|');
   }
 
   envCacheGet(exe) {
@@ -292,13 +304,13 @@ class Provisioner {
       // 只有可写时才把临时目录/辅助目录放在 root 下，否则一律改用数据目录
       writeRoot: rootWritable ? root : path.join(store.DATA_DIR, 'runtime'),
       qemuDir: path.join(root, 'qemu'),
-      qemuExe: path.join(root, 'qemu', 'qemu-system-x86_64.exe'),
-      qemuImg: path.join(root, 'qemu', 'qemu-img.exe'),
+      qemuExe: path.join(root, 'qemu', `qemu-system-x86_64${EXE_EXT}`),
+      qemuImg: path.join(root, 'qemu', `qemu-img${EXE_EXT}`),
       adbDir: path.join(root, 'platform-tools'),
-      adbExe: path.join(root, 'platform-tools', 'adb.exe'),
+      adbExe: path.join(root, 'platform-tools', `adb${EXE_EXT}`),
       // emulator 运行时（Google 官方）：root 同时充当 ANDROID_SDK_ROOT
       emulatorDir: path.join(root, 'emulator'),
-      emulatorExe: path.join(root, 'emulator', 'emulator.exe'),
+      emulatorExe: path.join(root, 'emulator', `emulator${EXE_EXT}`),
       sysImgRoot: sysRoot,
       sysImgDir: path.join(sysRoot, `android-${sysApi}`, sysTag, sysAbi),
       avdHome: insideData ? path.join(root, 'avd') : writable,
@@ -353,7 +365,22 @@ class Provisioner {
 
   async hypervisor() {
     if (this._hypervisor !== null) return this._hypervisor;
-    if (!IS_WIN) { this._hypervisor = { whpx: false, note: t('provision.hv.notWindows') }; return this._hypervisor; }
+    if (!IS_WIN) {
+      // Linux：加速 = KVM。以 /dev/kvm 实际可读写为准（ACL/kvm 组都算数）。
+      const k = platform.probe.kvm();
+      this._hypervisor = {
+        whpx: false,
+        kvm: k.accessible,
+        dll: false,
+        hypervisorPresent: k.accessible,
+        note: k.accessible
+          ? 'KVM 硬件加速可用'
+          : (k.present
+            ? 'KVM 设备存在但当前用户不可读写：加入 kvm 组后重新登录'
+            : '未找到 /dev/kvm：请在 BIOS 开启虚拟化并加载 kvm 模块'),
+      };
+      return this._hypervisor;
+    }
     // 只做毫秒级的文件检查。真正"WHPX 是否可用"由 emulator -accel-check 给出权威答案，
     // 避免在这里拉起 PowerShell（冷启动 1-2 秒）拖慢每次状态轮询。
     const dll = fs.existsSync('C:\\Windows\\System32\\WinHvPlatform.dll');
@@ -372,7 +399,9 @@ class Provisioner {
     // 30s 缓存，避免状态轮询频繁拉起外部进程
     if (this._adbCache && Date.now() - this._adbCache.at < 30000) return this._adbCache.value;
     const { adbExe, adbDir } = this.paths();
-    const candidates = [adbExe, path.join(this.appRoot, 'tools', 'platform-tools', 'adb.exe')];
+    // 只认自带 adb：系统 adb 的回退在 engine.adbPath() → AdbClient.resolveAdb（PATH），
+    // 不在这里掺入，否则「空运行时环境」会被系统 adb 误判成已就绪。
+    const candidates = [adbExe, path.join(this.appRoot, 'tools', 'platform-tools', `adb${EXE_EXT}`)];
     for (const c of candidates) {
       if (!fs.existsSync(c)) continue;
       const r = await run(c, ['version'], { timeout: 10000 });
@@ -393,8 +422,15 @@ class Provisioner {
     const candidates = [
       p.qemuExe,
       store.getSettings().runtime.qemuPath,
-      'C:\\Program Files\\qemu\\qemu-system-x86_64.exe',   // winget 默认安装位置
-      path.join(this.appRoot, 'engine', 'qemu', 'qemu-system-x86_64.exe'),
+      ...(IS_WIN
+        ? [
+          'C:\\Program Files\\qemu\\qemu-system-x86_64.exe',   // winget 默认安装位置
+          path.join(this.appRoot, 'engine', 'qemu', 'qemu-system-x86_64.exe'),
+        ]
+        : [
+          '/usr/bin/qemu-system-x86_64',
+          path.join(this.appRoot, 'engine', 'qemu', 'qemu-system-x86_64'),
+        ]),
     ].filter(Boolean);
     for (const c of candidates) {
       if (!fs.existsSync(c)) continue;
@@ -526,6 +562,7 @@ class Provisioner {
 
     onProgress({ stage: 'extract', message: '解压 adb…', percent: 92 });
     await this.extractZip(zipPath, p.root);
+    this._markExecutables(p.adbDir);
 
     const v = await this.adbVersion();
     if (!v.ok) throw new Error('adb 解压后无法运行，请检查是否被杀毒软件拦截');
@@ -602,6 +639,9 @@ class Provisioner {
    * 系统镜像在包里是 .xz，首次开机时由 materializeImages() 展开（只做一次）。
    */
   async installRuntimePack(onProgress = () => {}) {
+    // GitHub/Gitee 的运行时整包是 Windows 内容（emulator.exe + aehd），Linux 不可用；
+    // 抛错让 autoDeploy 回退到官方源分组件下载（linux_x64 emulator + linux platform-tools）。
+    if (!IS_WIN) throw new Error('Linux 暂不支持 Windows 运行时整包，改用官方源分组件下载');
     const p = this.ensureDirs();
     // 先给一条进度：找版本 + 测速这一段没有字节数，不给提示用户会以为「卡死了」。
     onProgress({ stage: 'download', message: '正在获取运行时版本信息…', percent: 1 });
@@ -713,6 +753,33 @@ class Provisioner {
     return destDir;
   }
 
+  /**
+   * Linux：自带 ZIP 解析器不保留 Unix 执行位，解压后给 ELF 二进制/脚本补 +x。
+   * 只认 ELF 魔数与 #! shebang，避免误改镜像等数据文件。Windows 上无需处理。
+   */
+  _markExecutables(dir) {
+    if (IS_WIN) return;
+    const walk = (d) => {
+      let entries = [];
+      try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of entries) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { walk(p); continue; }
+        if (!e.isFile()) continue;
+        try {
+          const fd = fs.openSync(p, 'r');
+          const b = Buffer.alloc(4);
+          fs.readSync(fd, b, 0, 4, 0);
+          fs.closeSync(fd);
+          const elf = b[0] === 0x7f && b[1] === 0x45 && b[2] === 0x4c && b[3] === 0x46;
+          const shebang = b[0] === 0x23 && b[1] === 0x21;
+          if (elf || shebang) fs.chmodSync(p, 0o755);
+        } catch (_) { /* 读不了就跳过 */ }
+      }
+    };
+    walk(dir);
+  }
+
   // ---------------- Emulator（Google 官方运行时） ----------------
 
   /** 抓取一段 XML 文本（带大小上限，索引文件约 400KB） */
@@ -747,7 +814,7 @@ class Provisioner {
     });
   }
 
-  /** 从 SDK 索引里动态解析最新的 Windows emulator 包地址 */
+  /** 从 SDK 索引里动态解析最新的当前平台 emulator 包地址 */
   async resolveEmulatorUrl() {
     const cached = store.getSettings().runtime.emulatorUrl;
     if (cached && cached.trim()) return absUrl(cached);
@@ -758,10 +825,11 @@ class Provisioner {
       if (block) {
         const base = baseOf(SOURCES.sdkIndex);
         const urls = [...block[0].matchAll(/<url>([^<]+)<\/url>/g)].map((m) => absUrl(m[1], base));
-        const win = urls.find((u) => /windows_x64.*\.zip$/i.test(u));
-        if (win) {
-          this._cache.emulatorUrl = win;
-          return win;
+        const pick = IS_WIN ? /windows_x64.*\.zip$/i : /linux_x64.*\.zip$/i;
+        const hit = urls.find((u) => pick.test(u));
+        if (hit) {
+          this._cache.emulatorUrl = hit;
+          return hit;
         }
       }
     } catch (_) { /* 落兜底 */ }
@@ -801,7 +869,7 @@ class Provisioner {
       return this._cache.emulatorVersion;
     }
     const p = this.paths();
-    const candidates = [p.emulatorExe, path.join(this.appRoot, 'engine', 'emulator', 'emulator.exe')];
+    const candidates = [p.emulatorExe, path.join(this.appRoot, 'engine', 'emulator', `emulator${EXE_EXT}`)];
     for (const c of candidates) {
       if (!fs.existsSync(c)) continue;
       // 上一次会话探测过、且引擎文件没变：直接用落盘结果（省掉一次 1s+ 的进程拉起）
@@ -1060,7 +1128,7 @@ class Provisioner {
     }
     const p = this.paths();
     const exe = fs.existsSync(p.emulatorExe) ? p.emulatorExe
-      : path.join(this.appRoot, 'engine', 'emulator', 'emulator.exe');
+      : path.join(this.appRoot, 'engine', 'emulator', `emulator${EXE_EXT}`);
     if (!fs.existsSync(exe)) return { ok: false, kind: 'none', note: '未安装 emulator' };
 
     // 落盘缓存：冷启动时不再为这一项拉起 emulator 进程。
@@ -1073,6 +1141,27 @@ class Provisioner {
         this._cache.accelAt = Date.now();
         return cached.accel;
       }
+    }
+
+    if (!IS_WIN) {
+      // Linux：KVM 可用性以 /dev/kvm 实际可读写为权威（毫秒级），不必拉起 emulator -accel-check。
+      // 嵌套虚拟化等边缘情况由开机循环的 TCG 回退兜底。
+      const k = platform.probe.kvm();
+      const result = k.accessible
+        ? { ok: true, kind: 'kvm', note: 'KVM 硬件加速可用' }
+        : {
+          ok: false,
+          kind: 'none',
+          kvm: false,
+          viaTcg: true,
+          note: k.present
+            ? 'KVM 设备存在但当前用户不可读写：加入 kvm 组后重新登录；将回退软件模拟（很慢）'
+            : '未找到 /dev/kvm：请在 BIOS 开启虚拟化并加载 kvm 模块；将回退软件模拟（很慢）',
+        };
+      this._cache.accel = result;
+      this._cache.accelAt = Date.now();
+      this.envCacheSet(exe, { accel: result, accelAt: Date.now() });
+      return result;
     }
 
     const aehdSys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'drivers', 'aehd.sys');
@@ -1135,6 +1224,7 @@ class Provisioner {
 
     onProgress({ stage: 'extract', message: '解压运行时引擎…', percent: 88 });
     await this.extractZip(zip, p.root);
+    this._markExecutables(p.emulatorDir);
     fs.rmSync(zip, { force: true });
 
     // SDK root 必须同时具备 platform-tools，否则 emulator 拒绝启动
@@ -1152,15 +1242,20 @@ class Provisioner {
     const p = this.paths();
     fs.mkdirSync(p.adbDir, { recursive: true });
     if (fs.existsSync(p.adbExe)) return true;
+    const adbName = `adb${EXE_EXT}`;
     const src = [
       path.join(this.appRoot, 'engine', 'platform-tools'),
       path.join(this.appRoot, 'tools', 'platform-tools'),
       path.dirname(this.adbVersionPath() || ''),
-    ].find((d) => d && fs.existsSync(path.join(d, 'adb.exe')));
+    ].find((d) => d && fs.existsSync(path.join(d, adbName)));
     if (!src) return false;
-    for (const f of ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll']) {
+    const files = IS_WIN ? ['adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll'] : ['adb'];
+    for (const f of files) {
       const from = path.join(src, f);
-      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(p.adbDir, f));
+      if (fs.existsSync(from)) {
+        fs.copyFileSync(from, path.join(p.adbDir, f));
+        if (!IS_WIN) { try { fs.chmodSync(path.join(p.adbDir, f), 0o755); } catch (_) { /* ignore */ } }
+      }
     }
     return fs.existsSync(p.adbExe);
   }
@@ -1279,6 +1374,7 @@ class Provisioner {
 
   /** 下载 AEHD 驱动（小文件）；安装需要管理员权限，交给引导流程 */
   async installAehd(onProgress = () => {}) {
+    if (!IS_WIN) throw new Error('AEHD 驱动仅适用于 Windows；Linux 使用 KVM 加速，无需安装');
     const p = this.ensureDirs();
     await this.guardDisk('aehd', p.aehdDir);
     const zip = path.join(p.tmp, 'aehd.zip');
@@ -1322,6 +1418,7 @@ class Provisioner {
   }
 
   async installQemu(onProgress = () => {}) {
+    if (!IS_WIN) throw new Error('Linux 无需单独安装 QEMU：emulator 包已自带；Android-x86 ISO 路线请使用系统 qemu-system-x86_64');
     const p = this.ensureDirs();
     await this.guardDisk('qemu', p.root);
     const setup = path.join(p.tmp, 'qemu-setup.exe');
@@ -1437,16 +1534,19 @@ class Provisioner {
     if (fileSize(dest) > MIN_SIZE.disk) return { ok: true, path: dest, existed: true };
 
     onProgress({ stage: 'disk', message: `创建 ${sizeGB}GB 虚拟磁盘…`, percent: 40 });
-    const qemuImg = fs.existsSync(p.qemuImg)
-      ? p.qemuImg
-      : path.join(path.dirname(store.getSettings().runtime.qemuPath || ''), 'qemu-img.exe');
+    const qemuImg = [
+      p.qemuImg,
+      path.join(path.dirname(store.getSettings().runtime.qemuPath || ''), `qemu-img${EXE_EXT}`),
+      // Linux：emulator 包自带 qemu-img（qemu/linux-x86_64/ 下）
+      ...(IS_WIN ? [] : [path.join(p.emulatorDir, 'qemu', 'linux-x86_64', 'qemu-img')]),
+    ].find((c) => c && fs.existsSync(c));
 
-    const tool = fs.existsSync(qemuImg) ? qemuImg : null;
+    const tool = qemuImg || null;
     if (tool) {
       const r = await run(tool, ['create', '-f', 'qcow2', dest, `${sizeGB}G`], { timeout: 120000 });
       if (!r.ok) throw new Error(`qemu-img 创建虚拟磁盘失败：${r.stderr || r.stdout}`);
     } else {
-      throw new Error('未找到 qemu-img.exe，请先安装 QEMU');
+      throw new Error(`未找到 qemu-img${EXE_EXT}，请先安装运行时引擎或 QEMU`);
     }
     store.saveSettings({ runtime: { diskPath: dest } });
     onProgress({ stage: 'done', message: '虚拟磁盘已创建', percent: 100, path: dest });
@@ -1458,7 +1558,7 @@ class Provisioner {
   async probeSources() {
     const [adb, qemu, iso] = await Promise.all([
       head(SOURCES.adb[0]),
-      head(SOURCES.qemuFallback[0]),
+      head(IS_WIN ? SOURCES.qemuFallback[0] : SOURCES.emulatorFallback),
       head(SOURCES.iso[0]),
     ]);
     return { adb, qemu, iso };

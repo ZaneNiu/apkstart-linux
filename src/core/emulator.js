@@ -20,7 +20,9 @@ const drivers = require('./drivers');
 const userdata = require('./userdata');
 const magisk = require('./magisk');
 const { t } = require('./i18n');
+const platform = require('./platform');
 
+const EXE_EXT = platform.exeExt;
 const AVD_NAME = 'apkstart';
 const SNAPSHOT_NAME = 'apkstart';
 
@@ -118,7 +120,7 @@ class EmulatorEngine {
   /** emulator.exe 与系统镜像目录（优先用户运行时目录，回退到仓库内 engine/） */
   locate() {
     const p = this.provisioner.paths();
-    const emuCandidates = [p.emulatorExe, path.join(this.appRoot, 'engine', 'emulator', 'emulator.exe')];
+    const emuCandidates = [p.emulatorExe, path.join(this.appRoot, 'engine', 'emulator', `emulator${EXE_EXT}`)];
     const emulatorExe = emuCandidates.find((c) => fs.existsSync(c)) || '';
     const img = this.provisioner.systemImageInfo();
     return { emulatorExe, sysImgDir: img.dir, sysImgOk: img.ok, root: emulatorExe ? path.dirname(path.dirname(emulatorExe)) : p.root };
@@ -262,7 +264,6 @@ class EmulatorEngine {
   }
 
   async killOrphanProcesses({ onLog = () => {} } = {}) {
-    if (process.platform !== 'win32') return 0;
     const avdDir = path.join(this.provisioner.paths().avdHome, `${AVD_NAME}.avd`);
 
     // 快速路径（每次冷启动都会走到）：
@@ -286,20 +287,21 @@ class EmulatorEngine {
         if (pid) pids.add(pid);
       }
     } catch (_) { /* ignore */ }
-    // 2) 兜底：按进程名 + 端口找活着的 qemu（tasklist/netstat 比 wmic 快一个量级）
+    // 2) 兜底：按进程名 + 端口找活着的 qemu（统一走平台层：win=tasklist/netstat，linux=/proc+ss）
     try {
-      const [tl, ns] = await Promise.all([
-        new Promise((res) => execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (e, o) => res(e ? '' : String(o || '')))),
-        new Promise((res) => execFile('netstat', ['-ano', '-p', 'TCP'], { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (e, o) => res(e ? '' : String(o || '')))),
+      const [procs, listens] = await Promise.all([
+        platform.proc.listProcesses(),
+        platform.proc.listeningTcp(),
       ]);
-      const qemuPids = new Set();
-      for (const line of tl.split('\n')) {
-        const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
-        if (m && /qemu|emulator/i.test(m[1])) qemuPids.add(m[2]);
+      const qemuPids = new Set(procs.filter((p) => /qemu|emulator/i.test(p.name)).map((p) => String(p.pid)));
+      for (const l of listens) {
+        if (qemuPids.has(String(l.pid))) pids.add(l.pid);
       }
-      for (const line of ns.split('\n')) {
-        const m = /:(\d+)\s+\S+\s+LISTENING\s+(\d+)/i.exec(line);
-        if (m && qemuPids.has(m[2])) pids.add(Number(m[2]));
+      // Linux：qemu 常被 detached 收养、端口看不到 pid，再按命令行里的 AVD 名兜底
+      if (process.platform !== 'win32') {
+        for (const p of procs) {
+          if (/qemu|emulator/i.test(p.name) && p.cmdline.includes(AVD_NAME)) pids.add(p.pid);
+        }
       }
     } catch (_) { /* 拿不到进程列表就只靠锁文件里的 pid */ }
     pids.delete(process.pid);
@@ -308,9 +310,7 @@ class EmulatorEngine {
       return 0;
     }
     onLog(t('emulator.cleanup.leftover', [pids.size]));
-    await Promise.all([...pids].map((pid) => new Promise((r) => {
-      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => r());
-    })));
+    await Promise.all([...pids].map((pid) => platform.proc.killTree(pid)));
     await sleep(1200);
     this.clearLocks(avdDir);
     return pids.size;
@@ -621,7 +621,13 @@ class EmulatorEngine {
    *  注意参数顺序：`qemu-img <命令> -f raw <文件> <大小>`。
    *  把 -f 放命令前面会被它当成全局参数直接报 unrecognized option。 */
   _qemuImg(op, ...rest) {
-    const exe = path.join(path.dirname(this.locate().emulatorExe), 'qemu-img.exe');
+    const emuDir = path.dirname(this.locate().emulatorExe);
+    // Windows：qemu-img.exe 就在 emulator.exe 旁；Linux：在包内 qemu/linux-x86_64/ 下
+    const exe = [
+      path.join(emuDir, `qemu-img${EXE_EXT}`),
+      path.join(emuDir, 'qemu', 'linux-x86_64', 'qemu-img'),
+    ].find((c) => fs.existsSync(c));
+    if (!exe) throw new Error(t('emulator.qemuImgFailed', [op, 'qemu-img not found']));
     const r = spawnSync(exe, [op, '-f', 'raw', ...rest], {
       cwd: path.dirname(exe), windowsHide: true, encoding: 'utf8',
     });
@@ -631,8 +637,13 @@ class EmulatorEngine {
   /** emulator 自带 resize2fs.exe（cygwin 版，必须在 bin64 目录下跑才能找到 DLL） */
   _resize2fs(img) {
     const bin = path.join(path.dirname(this.locate().emulatorExe), 'bin64');
-    const exe = path.join(bin, 'resize2fs.exe');
-    if (!fs.existsSync(exe)) throw new Error(t('emulator.resize2fsMissing'));
+    // Windows：bin64/resize2fs.exe（cygwin，须在 bin64 下跑找 DLL）；
+    // Linux：包内 bin64/resize2fs，缺失时回退系统 e2fsprogs。
+    const exe = [
+      path.join(bin, `resize2fs${EXE_EXT}`),
+      ...(EXE_EXT ? [] : ['/usr/sbin/resize2fs', '/usr/bin/resize2fs']),
+    ].find((c) => fs.existsSync(c));
+    if (!exe) throw new Error(t('emulator.resize2fsMissing'));
     // 超时按镜像大小给。以前固定 180s：分区设到 256GB/1TB 时，机械盘上的
     // resize2fs 要跑十几分钟，被 spawnSync 中途 kill 掉，留下「文件撑到 1TB、
     // 文件系统还是 8GB」的半成品 —— 用户看到的就是「设了 1TB 还是装不下」。
@@ -938,18 +949,8 @@ class EmulatorEngine {
    * level: idle（容器停放）| below（有应用在前台）| normal（性能优先）。
    */
   setPriority(level = 'below') {
-    if (process.platform !== 'win32') return Promise.resolve(0);
-    const script = path.join(__dirname, 'win', 'priority.ps1');
-    if (!fs.existsSync(script)) return Promise.resolve(0);
-    return new Promise((resolve) => {
-      execFile('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-File', script, '-Avd', AVD_NAME, '-Level', level,
-      ], { windowsHide: true, timeout: 15000 }, (_err, out) => {
-        const m = /CHANGED=(\d+)/.exec(String(out || ''));
-        resolve(m ? Number(m[1]) : 0);
-      });
-    });
+    // 统一走平台层：win=priority.ps1，linux=renice（无特权时 nice 只能升不能降）
+    return platform.proc.setPriority({ avdName: AVD_NAME, level });
   }
 
   /** 强杀当前尝试（含 qemu 子进程树） */
@@ -958,8 +959,8 @@ class EmulatorEngine {
     this.proc = null;
     if (proc) {
       try { proc.kill(); } catch (_) { /* ignore */ }
-      if (process.platform === 'win32' && proc.pid) {
-        try { spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (_) { /* ignore */ }
+      if (proc.pid) {
+        try { await platform.proc.killTree(proc.pid); } catch (_) { /* ignore */ }
       }
     }
     await sleep(800);
@@ -1076,7 +1077,7 @@ class EmulatorEngine {
     if (!adb) {
       // adbVersionPath() 只查「版本文件」，很多安装形态下是空的；
       // 直接按运行时根目录找 bundled 的 platform-tools 才稳。
-      try { adb = path.join(this.locate().root, 'platform-tools', 'adb.exe'); } catch (_) { adb = ''; }
+      try { adb = path.join(this.locate().root, 'platform-tools', `adb${EXE_EXT}`); } catch (_) { adb = ''; }
     }
     if (!adb || !fs.existsSync(adb)) adb = 'adb';
     const port = Number(process.env.ANDROID_ADB_SERVER_PORT) || this.adbPort || 5044;
@@ -1158,7 +1159,7 @@ class EmulatorEngine {
     // 防御：调用方可能误把函数本身传进来（rt.adbPath 是个方法）。
     let adb = typeof adbPath === 'function' ? adbPath() : (adbPath || '');
     if (!adb) {
-      try { adb = path.join(this.locate().root, 'platform-tools', 'adb.exe'); } catch (_) { adb = ''; }
+      try { adb = path.join(this.locate().root, 'platform-tools', `adb${EXE_EXT}`); } catch (_) { adb = ''; }
     }
     if (!adb || !fs.existsSync(adb)) adb = 'adb';
     const port = Number(process.env.ANDROID_ADB_SERVER_PORT) || this.adbPort || 5044;

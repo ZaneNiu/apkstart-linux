@@ -19,6 +19,8 @@ const { EmulatorEngine } = require('./emulator');
 const doctor = require('./doctor');
 const container = require('./container');
 const backends = require('./backends');
+const platform = require('./platform');
+const EXE_EXT = platform.exeExt;
 
 const LOG_DIR = path.join(store.DATA_DIR, 'logs');
 const MONITOR_PORT = 5556;
@@ -127,7 +129,7 @@ class Runtime {
     // 自带 adb 永远排在第一位：同一台设备只认一份 adb 状态，不会出现 offline 反复抖动。
     if (fs.existsSync(p.adbExe)) return p.adbExe;
     if (s.adbPath && fs.existsSync(s.adbPath)) return s.adbPath;
-    const local = path.join(this.appRoot, 'tools', 'platform-tools', 'adb.exe');
+    const local = path.join(this.appRoot, 'tools', 'platform-tools', `adb${EXE_EXT}`);
     if (fs.existsSync(local)) return local;
     return AdbClient.resolveAdb('', this.appRoot);
   }
@@ -290,12 +292,12 @@ class Runtime {
     const hv = this._hv || { whpx: false };
     const disk = s.runtime.diskPath || p.disk;
     const iso = s.runtime.isoPath || p.iso;
-    const accel = hv.whpx ? 'whpx' : 'tcg';
+    const accel = hv.whpx ? 'whpx' : (hv.kvm ? 'kvm' : 'tcg');
 
     const args = [
       '-name', 'ApkStart Runtime',
       '-machine', `q35,accel=${accel}`,
-      '-cpu', hv.whpx ? 'host' : 'max',
+      '-cpu', (hv.whpx || hv.kvm) ? 'host' : 'max',
       '-smp', String(Math.max(2, s.engine.cores || 4)),
       '-m', String(s.engine.memoryMB || 4096),
       '-rtc', 'base=localtime',
@@ -813,9 +815,7 @@ class Runtime {
         const port = m ? Number(m[1]) - 1 : this.emulator.port;
         const pid = await this.pidOnPort(port);
         if (pid) {
-          await new Promise((resolve) => {
-            execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
-          });
+          await platform.proc.killTree(pid);
         }
       }
       this._activeApps.clear();
@@ -918,25 +918,13 @@ class Runtime {
    * 找出 qemu 监听的所有 TCP 端口，一个都不会漏。
    */
   async emulatorPorts() {
-    const run = (cmd, args) => new Promise((resolve) => {
-      const { execFile } = require('child_process');
-      execFile(cmd, args, { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
-        resolve(err ? '' : String(out || ''));
-      });
-    });
     const ports = new Set();
     try {
-      const tl = await run('tasklist', ['/FO', 'CSV', '/NH']);
-      const pids = new Set();
-      for (const line of tl.split('\n')) {
-        const m = /^"([^"]+)","(\d+)"/.exec(line.trim());
-        if (m && /qemu|emulator/i.test(m[1])) pids.add(m[2]);
-      }
+      const procs = await platform.proc.listProcesses();
+      const pids = new Set(procs.filter((p) => /qemu|emulator/i.test(p.name)).map((p) => String(p.pid)));
       if (!pids.size) return [];
-      const ns = await run('netstat', ['-ano', '-p', 'TCP']);
-      for (const line of ns.split('\n')) {
-        const m = /:(\d+)\s+\S+\s+LISTENING\s+(\d+)/i.exec(line);
-        if (m && pids.has(m[2])) ports.add(Number(m[1]));
+      for (const l of await platform.proc.listeningTcp()) {
+        if (pids.has(String(l.pid))) ports.add(l.port);
       }
     } catch (_) { /* 退回到端口探测 */ }
 
@@ -988,10 +976,7 @@ class Runtime {
         // adb 都连不上了，只能按控制台端口找到进程强杀。
         const pid = await this.pidOnPort(port);
         if (pid) {
-          await new Promise((resolve) => {
-            const { execFile } = require('child_process');
-            execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
-          });
+          await platform.proc.killTree(pid);
         }
         await new Promise((r) => setTimeout(r, 1200));
         continue;
@@ -1013,15 +998,7 @@ class Runtime {
 
   /** 某个 TCP 端口是哪个进程在监听（用于强杀卡死的模拟器） */
   async pidOnPort(port) {
-    return new Promise((resolve) => {
-      const { execFile } = require('child_process');
-      execFile('netstat', ['-ano', '-p', 'TCP'], { windowsHide: true }, (err, stdout) => {
-        if (err || !stdout) return resolve(0);
-        const line = stdout.split('\n').find((l) => new RegExp(`:${port}\\s`).test(l) && /LISTENING/i.test(l));
-        const m = line && /(\d+)\s*$/.exec(line.trim());
-        return resolve(m ? Number(m[1]) : 0);
-      });
-    });
+    return platform.proc.pidOnPort(port);
   }
 
   /**
