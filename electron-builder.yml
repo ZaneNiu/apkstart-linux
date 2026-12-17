@@ -128,6 +128,11 @@ linux:
     - AppImage
   category: Utility
   icon: src/ui/assets/logo-128.png
+  # Linux 包版本 = semver + 第四段打包修订号（.0），与 UOS deb 的四段版本对齐。
+  # electron-builder 要求 package.json version 是合法 semver（三段），直接写
+  # 0.6.7.0 会在 fixVersionField 校验被拒（Invalid version），故第四段只加在
+  # 产物命名层；应用内部版本仍为 0.6.7，deb 的 control/info 同理由 pack-deb.js 补 .0。
+  artifactName: ApkStart-${version}.0.${ext}
   desktop:
     entry:
       Name: ApkStart
